@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "oper8-agent.labels" . | nindent 4 }}
+spec:
+  replicas: 1          # one agent per cluster identity
+  strategy:
+    type: Recreate     # never two agents with the same identity at once
+  selector:
+    matchLabels: {{- include "oper8-agent.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "oper8-agent.selector" . | nindent 8 }}
+      annotations:
+        checksum/trust: {{ printf "%s%s" .Values.backend.caBundle .Values.commandSigning.publicKeys | sha256sum }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}
+      {{- with .Values.hostAliases }}
+      hostAliases: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532        # lets the non-root agent read its 0440 secret mounts
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: agent
+          image: {{ include "oper8-agent.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - { name: CLUSTER_ID, value: {{ .Values.clusterId | quote }} }
+            - { name: BACKEND_URL, value: {{ .Values.backend.url | quote }} }
+            - { name: ENROLL_URL, value: {{ .Values.backend.enrollUrl | quote }} }
+            - { name: BACKEND_CA_FILE, value: /etc/agent/trust/backend-ca.crt }
+            - { name: COMMAND_PUBKEY_FILE, value: /etc/agent/trust/command-pub.pem }
+            - { name: JOIN_TOKEN_FILE, value: /etc/agent/join/token }
+            - { name: CRED_SECRET_NAME, value: {{ include "oper8-agent.credSecret" . | quote }} }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - { name: ENABLE_WRITE, value: {{ ne .Values.write.mode "none" | quote }} }
+            - { name: ENABLE_APPLY, value: {{ and .Values.write.apply (ne .Values.write.mode "none") | quote }} }
+            - { name: ENABLE_DEBUG, value: {{ and .Values.write.debug.enabled (eq .Values.write.mode "direct") | quote }} }
+            - { name: DEBUG_IMAGES, value: {{ join "," .Values.write.debug.images | quote }} }
+            - { name: DEBUG_MAX_MINUTES, value: {{ .Values.write.debug.maxMinutes | quote }} }
+            - { name: DEBUG_NAMESPACES, value: {{ join "," .Values.write.debug.namespaces | quote }} }
+            - { name: IMPERSONATE_ACTORS, value: {{ eq .Values.write.mode "impersonate" | quote }} }
+            - { name: WRITE_NAMESPACES, value: {{ join "," .Values.write.namespaces | quote }} }
+            - { name: MAX_REPLICAS, value: {{ .Values.write.maxReplicas | quote }} }
+            - { name: ENABLE_LOGS, value: {{ .Values.logs.enabled | quote }} }
+            - { name: LOG_NAMESPACES, value: {{ join "," .Values.logs.namespaces | quote }} }
+            - { name: LOG_REDACT_PATTERNS, value: {{ join "\n" .Values.logs.redactPatterns | quote }} }
+            - { name: METRICS_INTERVAL, value: {{ .Values.metricsInterval | quote }} }
+            - { name: COLLECT_EXCLUDE, value: {{ join "," .Values.collect.exclude | quote }} }
+            - { name: COLLECT_CONFIGMAPS, value: {{ .Values.collect.configMapMetadata | quote }} }
+            - { name: COLLECT_SECRETS, value: {{ .Values.collect.secretMetadata | quote }} }
+            - { name: COLLECT_HELM_RELEASES, value: {{ .Values.collect.helmReleases | quote }} }
+            - { name: COLLECT_RBAC, value: {{ .Values.collect.rbac | quote }} }
+            - { name: COLLECT_EXTRA, value: {{ join "," .Values.collect.extraResources | quote }} }
+            - { name: AGENT_VERSION, value: {{ default .Chart.AppVersion .Values.image.tag | quote }} }
+            {{- with .Values.proxy.httpsProxy }}
+            - { name: HTTPS_PROXY, value: {{ . | quote }} }
+            {{- end }}
+            {{- with .Values.proxy.noProxy }}
+            - { name: NO_PROXY, value: {{ . | quote }} }
+            {{- end }}
+          ports:
+            - { name: health, containerPort: 8081 }
+          livenessProbe:
+            httpGet: { path: /healthz, port: health }
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: trust, mountPath: /etc/agent/trust, readOnly: true }
+            - { name: join, mountPath: /etc/agent/join, readOnly: true }
+      volumes:
+        - name: trust
+          secret: { secretName: {{ include "oper8-agent.trustSecret" . }}, defaultMode: 0444 }
+        - name: join
+          secret:
+            secretName: {{ include "oper8-agent.joinSecret" . }}
+            defaultMode: 0440
+            optional: true   # not needed once the agent has its own credentials
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

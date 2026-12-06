@@ -1,0 +1,54 @@
+name: release
+
+# Publishes the agent on a tag vX.Y.Z: the image (amd64 and arm64)
+# to ghcr.io/<owner>/oper8-agent and the chart to
+# oci://ghcr.io/<owner>/charts/oper8-agent, with the chart's image pinned by
+# digest. Both are signed with cosign (keyless: the signature names this
+# workflow and tag). The control plane then installs it with
+# AGENT_CHART=oci://ghcr.io/<owner>/charts/oper8-agent AGENT_CHART_VERSION=X.Y.Z.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io
+      id-token: write # cosign keyless signing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: sigstore/cosign-installer@v3
+      - name: Log in to ghcr.io
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Publish image and chart
+        id: release
+        env:
+          # Registry paths must be lowercase.
+          OWNER: ${{ github.repository_owner }}
+          TAG: ${{ github.ref_name }}
+        run: REGISTRY="ghcr.io/${OWNER,,}" VERSION="${TAG#v}" ./scripts/release.sh
+      - name: Sign image and chart
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}@${{ steps.release.outputs.image_digest }}
+          CHART: ${{ steps.release.outputs.chart }}@${{ steps.release.outputs.chart_digest }}
+        run: |
+          cosign sign --yes "$IMAGE"
+          cosign sign --yes "${CHART#oci://}"
+      - name: Summary
+        run: |
+          {
+            echo "### oper8 ${{ steps.release.outputs.version }}"
+            echo "- chart: \`${{ steps.release.outputs.chart }}\` version \`${{ steps.release.outputs.version }}\` (\`${{ steps.release.outputs.chart_digest }}\`)"
+            echo "- image: \`${{ steps.release.outputs.image }}@${{ steps.release.outputs.image_digest }}\`"
+            echo "- control plane: \`AGENT_CHART=${{ steps.release.outputs.chart }} AGENT_CHART_VERSION=${{ steps.release.outputs.version }}\`"
+          } >>"$GITHUB_STEP_SUMMARY"

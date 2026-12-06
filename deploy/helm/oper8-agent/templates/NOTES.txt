@@ -1,0 +1,10 @@
+oper8-agent installed for cluster "{{ .Values.clusterId }}" (write mode: {{ .Values.write.mode }}).
+
+Check it enrolled and connected:
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ .Release.Name }} | grep -E "certificate issued|connected to backend"
+
+Recommended: enforce the restricted Pod Security Standard on this namespace:
+  kubectl label ns {{ .Release.Namespace }} pod-security.kubernetes.io/enforce=restricted
+
+The join token is single-use. After the first successful start you can remove it:
+  helm upgrade {{ .Release.Name }} <chart> --reuse-values --set joinToken=""

@@ -1,0 +1,36 @@
+# Tier 1: READ-ONLY. Always installed.
+# Note what is NOT here: secrets, configmaps, pods/exec, pods/log, pods/portforward.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: oper8
+  namespace: oper8
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: oper8-read
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "nodes", "events", "namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods", "nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: oper8-read
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: oper8-read
+subjects:
+  - kind: ServiceAccount
+    name: oper8
+    namespace: oper8

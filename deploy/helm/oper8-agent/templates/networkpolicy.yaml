@@ -1,0 +1,24 @@
+{{- if .Values.networkPolicy.enabled }}
+# No ingress (kubelet probes are unaffected). Egress: DNS, API server, backend.
+# Core NetworkPolicy cannot match FQDNs; on Cilium/Calico replace this with an
+# FQDN policy that allows only your backend host.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "oper8-agent.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "oper8-agent.selector" . | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress:
+    - ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - ports:
+      {{- range .Values.networkPolicy.egressPorts }}
+        - { protocol: TCP, port: {{ . }} }
+      {{- end }}
+{{- end }}

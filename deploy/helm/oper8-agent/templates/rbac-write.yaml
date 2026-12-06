@@ -1,0 +1,73 @@
+{{- if eq .Values.write.mode "direct" }}
+# Direct write tier: every rule maps to actions in
+# agent/internal/commands/mutations.go. "get" reads a Change Contract's
+# target (its before state and resourceVersion precondition) even when the
+# kind is excluded from collection.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Name }}-write
+  labels: {{- include "oper8-agent.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "patch"]        # restart_deployment, scale_deployment, rollout_undo
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["list"]                # rollout_undo: the earlier revision's template
+  - apiGroups: ["apps"]
+    resources: ["statefulsets"]
+    verbs: ["get", "patch"]        # scale_statefulset
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get", "patch"]        # suspend_cronjob
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "delete"]       # delete_pod
+{{- if empty .Values.write.namespaces }}
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "patch"]        # cordon_node / uncordon_node / drain_node
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]                # drain_node: the node's pods
+  - apiGroups: [""]
+    resources: ["pods/eviction"]
+    verbs: ["create"]              # drain_node: evictions honor disruption budgets
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["list"]                # drain_node: the budgets over the evicted pods
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Name }}-write
+  labels: {{- include "oper8-agent.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Release.Name }}-write
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Release.Name }}
+    namespace: {{ .Release.Namespace }}
+{{- else }}
+{{- range .Values.write.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $.Release.Name }}-write
+  namespace: {{ . }}
+  labels: {{- include "oper8-agent.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $.Release.Name }}-write
+subjects:
+  - kind: ServiceAccount
+    name: {{ $.Release.Name }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}
+{{- end }}

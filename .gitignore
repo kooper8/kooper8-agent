@@ -1,0 +1,8 @@
+.DS_Store
+.idea/
+coverage.out
+/bin/
+# Private keys and dev PKI must never be committed.
+/pki/
+*.key
+*-priv.pem

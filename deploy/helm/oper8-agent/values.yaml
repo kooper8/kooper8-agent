@@ -1,0 +1,144 @@
+# -- Cluster identity. Must match the cluster the join token was created for.
+# DNS-1123 label: lowercase letters, digits and '-', max 63 chars.
+clusterId: ""
+
+backend:
+  # -- Agent websocket endpoint (must be wss://).
+  url: wss://agents.example.com/agent
+  # -- Enrollment endpoint (must be https://).
+  enrollUrl: https://agents.example.com:8444
+  # -- PEM CA bundle the agent pins for the backend. System roots are NOT trusted.
+  caBundle: ""
+
+# -- One-time join token from the control plane. Only needed for the first
+# start; after that the agent's own credentials are stored in a Secret and
+# you can upgrade with joinToken="" (the token is single-use anyway).
+joinToken: ""
+# -- Use an existing Secret (key: token) instead of joinToken.
+existingJoinTokenSecret: ""
+
+commandSigning:
+  # -- PEM Ed25519 public key(s) that commands must be signed with.
+  # Put old and new keys here during a rotation.
+  publicKeys: ""
+
+write:
+  # -- none: read-only. direct: agent SA gets patch/delete for the allowlisted
+  # actions. impersonate: actions run as the requesting human (recommended).
+  mode: none
+  # -- Restrict writes to these namespaces (disables node actions).
+  namespaces: []
+  maxReplicas: 50
+  # -- Also allow apply_manifest: change plans that server-side-apply one
+  # object of a fixed set of namespaced kinds (Deployment, StatefulSet,
+  # DaemonSet, Job, CronJob, Service, ConfigMap, HorizontalPodAutoscaler,
+  # PodDisruptionBudget). Never Secrets, RBAC, webhooks, CRDs, Namespaces
+  # or nodes; pod specs that reach the node (privileged, hostPath, host
+  # namespaces, added capabilities, hostPort, nodeName) are refused by the
+  # agent. With mode=direct the agent's ServiceAccount gets get, create,
+  # patch and delete on those kinds (in write.namespaces, if set).
+  apply: false
+  # -- Just-in-time debug sessions (debug_pod): an approved plan adds an
+  # ephemeral container to one pod (an image from debug.images, non-root,
+  # no capabilities, no volumes, its shell killed when the session ends)
+  # and lets the person who asked `kubectl attach` to that pod only, as
+  # their own Kubernetes user, for debug.maxMinutes at most. The agent
+  # deletes the grant at expiry. Needs mode=direct: the agent's
+  # ServiceAccount gets update on pods/ephemeralcontainers, create on
+  # pods/attach (to be allowed to grant it) and Roles/RoleBindings, in
+  # debug.namespaces (or write.namespaces), so turning this on lets the
+  # agent run a container in any pod there.
+  debug:
+    enabled: false
+    images: ["busybox:1.37"]
+    maxMinutes: 60
+    namespaces: []
+  impersonate:
+    # -- Exact users/groups the agent may impersonate. Never leave these
+    # unrestricted: unrestricted impersonation equals cluster-admin.
+    users: []
+    groups: []
+
+# The read-logs tier: pod logs fetched on demand for one container at a
+# time (tail or a time window, at most 256 KiB), redacted in the agent
+# before they leave the cluster, never streamed in bulk. Each read is a
+# signed, audited command. With write.mode=impersonate it runs as the
+# person asking (they need get on pods/log); otherwise the agent reads with
+# its own ServiceAccount, granted pods/log here.
+logs:
+  enabled: false
+  # -- Restrict log reads to these namespaces.
+  namespaces: []
+  # -- Extra RE2 patterns to redact, on top of the built-in ones
+  # (credentials in key=value pairs, auth headers, URL passwords, private
+  # keys, JWTs, cloud and SaaS tokens, card numbers).
+  redactPatterns: []
+
+image:
+  repository: ghcr.io/oper8-live/oper8-agent
+  tag: ""        # defaults to .Chart.AppVersion
+  digest: ""     # set in production: sha256:...
+  pullPolicy: IfNotPresent
+
+# What the agent collects. It always collects the built-in kinds (namespaces,
+# nodes, workloads, services, ingresses, storage, autoscalers, PDBs,
+# network policies) as summaries with an allowlist of fields; see
+# agent/internal/collector/profiles.go. RBAC is rendered from this section.
+collect:
+  # -- Kinds not to collect, e.g. [ReplicaSet, Job]. They get no RBAC either.
+  exclude: []
+  # -- Collect ConfigMap and Secret names, labels and owners, never their
+  # data: the agent watches them through the metadata API. Off by default
+  # because RBAC cannot grant metadata-only access: turning one on lets the
+  # agent's ServiceAccount list the values too.
+  configMapMetadata: false
+  secretMetadata: false
+  # -- Helm releases: the release Secrets Helm keeps (label owner=helm),
+  # metadata only, as HelmRevision (release, revision, status, time). The
+  # encoded release (chart, values, manifest) is never read, but the list
+  # permission this needs on Secrets would let the ServiceAccount read
+  # values, as with secretMetadata. Objects' Helm and Argo CD annotations
+  # (release names only) are collected either way.
+  helmReleases: false
+  # -- Collect Roles, ClusterRoles and their bindings (rules and subjects,
+  # no data) for the RBAC analyzer: who may read Secrets, who holds
+  # cluster-admin, who may escalate. Off by default: it maps the cluster's
+  # permissions for the control plane.
+  rbac: false
+  # -- Let the agent read the API server's /metrics, for upgrade readiness:
+  # which deprecated APIs clients requested, and in which release they are
+  # removed. Metrics carry request counts and names of resources, not data;
+  # off by default as a further read the agent does not otherwise need.
+  apiServerMetrics: false
+  # -- Let the agent list Trivy Operator's VulnerabilityReports
+  # (aquasecurity.github.io), for the CVE inventory. The agent reads them on
+  # request and sends the image, its owner and each finding (CVE, package,
+  # versions, severity, title), not the scanned files. Off by default; it
+  # needs Trivy Operator (or anything writing those reports) in the cluster.
+  vulnerabilityReports: false
+  # -- Custom resources to collect, metadata only, as group/resource, e.g.
+  # [argoproj.io/applications, cert-manager.io/certificates]. At most 32.
+  extraResources: []
+
+metricsInterval: 30s
+logLevel: info
+
+proxy:
+  httpsProxy: ""
+  noProxy: ""
+
+# -- Extra /etc/hosts entries (e.g. to reach a dev control plane).
+hostAliases: []
+
+networkPolicy:
+  enabled: true
+  # -- Egress TCP ports: API server (443/6443) and backend (443/8443/8444).
+  egressPorts: [443, 6443, 8443, 8444]
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 512Mi }
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
