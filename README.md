@@ -169,11 +169,23 @@ kind load docker-image ghcr.io/oper8-live/oper8-agent:dev --name oper8-dev
 #   minikube: minikube image load ghcr.io/oper8-live/oper8-agent:dev
 
 # the console's install command, with this repository's chart and your image:
-helm upgrade --install oper8 deploy/helm/oper8-agent -n oper8 --create-namespace -f values.yaml \
+helm upgrade --install oper8 deploy/helm/oper8-agent -n oper8 --create-namespace -f values-prod.yaml \
   --set image.tag=dev --set image.pullPolicy=Never
 ```
 
-`values.yaml` is the values block from the install command. After a code change: rebuild, `kind load` again, then `kubectl -n oper8 rollout restart deploy/oper8`.
+`values.yaml` is the values block from the install command. After a code change: rebuild, `kind load` (or `minikube image load`) again, then `kubectl -n oper8 rollout restart deploy/oper8`. The tag stays `dev`, so the cluster won't notice a rebuilt image until the pod restarts.
+
+If the pod is stuck in `ImagePullBackOff` with `pull access denied` for `docker.io/...`, the image is in your Mac's Docker but not in the cluster. kind and minikube run their own container runtime and can't see your Docker's images, so the kubelet tried to pull from a registry instead. Load the image (`kind load docker-image …` or `minikube image load …`), check that it's there (`minikube image ls | grep oper8`), then `kubectl -n oper8 delete pod -l app.kubernetes.io/name=oper8-agent`. With minikube you can also build straight into the cluster's runtime: `eval $(minikube docker-env) && docker build -t ghcr.io/oper8-live/oper8-agent:dev .`. Use the same repository and tag in the build, the load and the Helm values: if `image.repository` is set to something else, the kubelet looks for an image that was never loaded.
+
+To test `write.mode=impersonate` against a control plane in dev mode (no Clerk), allow the dev caller's Kubernetes name and give it RBAC. Dev mode has no verified email, so the user is `oper8:dev` (`oper8:dev:<name>` with `X-Dev-User: <name>`), with no groups:
+
+```bash
+helm upgrade oper8 deploy/helm/oper8-agent -n oper8 --reuse-values \
+  --set write.mode=impersonate --set 'write.impersonate.users={oper8:dev}'
+kubectl create clusterrolebinding oper8-dev-edit --clusterrole=edit --user=oper8:dev
+```
+
+Never bind RBAC to `oper8:` names on a real cluster. [`docs/deploy-runbook.md`](docs/deploy-runbook.md) (5.3, 6.3) covers impersonation with a real identity provider. [`docs/impersonation.md`](docs/impersonation.md) lists every operation that runs impersonated, the RBAC each needs, and the risks of wider grants.
 
 oper8 team members can also run a control plane locally; see the oper8-controlplane repository.
 

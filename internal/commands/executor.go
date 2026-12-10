@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -159,6 +160,7 @@ func (e *Executor) Handle(ctx context.Context, sc protocol.SignedCommand) (res p
 	defer cancel()
 	out, err := h.run(ctx, client, p, e)
 	if err != nil {
+		err = explainForbidden(err, actor)
 		audit.Warn("command failed", "err", err)
 		res.Error = err.Error()
 		return res
@@ -263,6 +265,31 @@ func validateActor(a *protocol.Actor) error {
 		}
 	}
 	return nil
+}
+
+// explainForbidden turns the API server's 403s under impersonation into
+// something the person can act on. The raw message is easy to misread: on
+// Kubernetes 1.35+ (constrained impersonation) a missing legacy
+// `impersonate` grant is reported as "cannot impersonate-on:user-info:get",
+// which says nothing about the allowlist being the problem.
+func explainForbidden(err error, actor *protocol.Actor) error {
+	if actor == nil || !apierrors.IsForbidden(err) {
+		return err
+	}
+	who := fmt.Sprintf("%q", actor.User)
+	if len(actor.Groups) > 0 {
+		who += fmt.Sprintf(" (groups %q)", actor.Groups)
+	}
+	if strings.Contains(err.Error(), "cannot impersonate") {
+		fix := "add the user to write.impersonate.users"
+		if len(actor.Groups) > 0 {
+			fix += " and each group to write.impersonate.groups"
+		}
+		return fmt.Errorf("the agent is not allowed to impersonate %s: %s in the Helm values "+
+			"(or the oper8-impersonate ClusterRole) and retry: %w", who, fix, err)
+	}
+	return fmt.Errorf("%s is not allowed to do this: with write.mode=impersonate the agent acts "+
+		"as the person asking, so their own Kubernetes RBAC must grant it: %w", who, err)
 }
 
 func (e *Executor) actorFor(p *protocol.CommandPayload) *protocol.Actor {

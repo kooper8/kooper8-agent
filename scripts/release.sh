@@ -32,6 +32,7 @@ digest=${IMAGE_DIGEST:-}
 if [[ ${PUSH_IMAGE:-1} != 0 ]]; then
   echo "== image $IMAGE:$VERSION"
   docker buildx build --platform "${PLATFORMS:-linux/amd64,linux/arm64}" -t "$IMAGE:$VERSION" \
+    --build-context protocol="${PROTOCOL_DIR:-../oper8-protocol}" \
     --metadata-file "$work/meta.json" --push .
   digest=$(jq -r '."containerimage.digest"' "$work/meta.json")
 fi
