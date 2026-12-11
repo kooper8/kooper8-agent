@@ -41,6 +41,16 @@ type Config struct {
 	WriteNamespaces   []string // empty = all namespaces (when writes are enabled)
 	MaxReplicas       int32
 
+	// Helm chart installs, upgrades and uninstalls (helm_install, helm_upgrade, helm_rollback, helm_uninstall): as the requesting
+	// person, so they need EnableWrite and ImpersonateActors.
+	EnableHelm             bool
+	HelmNamespaces         []string // nil = any namespace (HELM_NAMESPACES=*)
+	HelmAllowClusterScoped bool     // charts may create CRDs and cluster-scoped objects
+	HelmChartHosts         []string // empty = any public host; listed hosts may be private
+	HelmMaxChartBytes      int64
+	HelmCredentialsFile    string // private HTTP repositories' logins
+	HelmRegistryConfig     string // docker config.json for private OCI registries
+
 	// The read-logs tier: on-demand pod logs, redacted in the agent.
 	EnableLogs        bool
 	LogNamespaces     []string // empty = all namespaces
@@ -48,9 +58,10 @@ type Config struct {
 
 	// What to collect beyond the built-in profiles (see package collector).
 	CollectExclude    []string // wire kinds, e.g. ReplicaSet
-	CollectConfigMaps bool     // ConfigMap metadata only
-	CollectSecrets    bool     // Secret metadata only
+	CollectConfigMaps bool     // ConfigMap metadata and data keys, never values
+	CollectSecrets    bool     // Secret metadata, type and data keys, never values
 	CollectHelm       bool     // Helm release Secrets (owner=helm), metadata only
+	HelmHistory       bool     // helm_history: decode release Secrets on request
 	CollectRBAC       bool     // Roles, ClusterRoles and bindings (rules and subjects)
 	CollectExtra      []string // group/resource, metadata only
 
@@ -61,34 +72,41 @@ type Config struct {
 
 func Load() (*Config, error) {
 	c := &Config{
-		ClusterID:         os.Getenv("CLUSTER_ID"),
-		BackendURL:        os.Getenv("BACKEND_URL"),
-		TLSCertFile:       env("TLS_CERT_FILE", "/etc/agent/tls/tls.crt"),
-		TLSKeyFile:        env("TLS_KEY_FILE", "/etc/agent/tls/tls.key"),
-		BackendCAFile:     env("BACKEND_CA_FILE", "/etc/agent/tls/backend-ca.crt"),
-		CommandPubKeyFile: env("COMMAND_PUBKEY_FILE", "/etc/agent/signing/command-pub.pem"),
-		EnableWrite:       envBool("ENABLE_WRITE", false),
-		EnableApply:       envBool("ENABLE_APPLY", false),
-		EnableDebug:       envBool("ENABLE_DEBUG", false),
-		DebugImages:       splitList(env("DEBUG_IMAGES", "busybox:1.37")),
-		DebugNamespaces:   splitList(os.Getenv("DEBUG_NAMESPACES")),
-		ImpersonateActors: envBool("IMPERSONATE_ACTORS", false),
-		WriteNamespaces:   splitList(os.Getenv("WRITE_NAMESPACES")),
-		EnableLogs:        envBool("ENABLE_LOGS", false),
-		LogNamespaces:     splitList(os.Getenv("LOG_NAMESPACES")),
-		LogRedactPatterns: lines(os.Getenv("LOG_REDACT_PATTERNS")),
-		HealthAddr:        env("HEALTH_ADDR", ":8081"),
-		AgentVersion:      env("AGENT_VERSION", "dev"),
-		EnrollURL:         os.Getenv("ENROLL_URL"),
-		CredSecretName:    os.Getenv("CRED_SECRET_NAME"),
-		PodNamespace:      os.Getenv("POD_NAMESPACE"),
-		CredDir:           os.Getenv("CRED_DIR"),
-		CollectExclude:    splitList(os.Getenv("COLLECT_EXCLUDE")),
-		CollectConfigMaps: envBool("COLLECT_CONFIGMAPS", false),
-		CollectSecrets:    envBool("COLLECT_SECRETS", false),
-		CollectHelm:       envBool("COLLECT_HELM_RELEASES", false),
-		CollectRBAC:       envBool("COLLECT_RBAC", false),
-		CollectExtra:      splitList(os.Getenv("COLLECT_EXTRA")),
+		ClusterID:              os.Getenv("CLUSTER_ID"),
+		BackendURL:             os.Getenv("BACKEND_URL"),
+		TLSCertFile:            env("TLS_CERT_FILE", "/etc/agent/tls/tls.crt"),
+		TLSKeyFile:             env("TLS_KEY_FILE", "/etc/agent/tls/tls.key"),
+		BackendCAFile:          env("BACKEND_CA_FILE", "/etc/agent/tls/backend-ca.crt"),
+		CommandPubKeyFile:      env("COMMAND_PUBKEY_FILE", "/etc/agent/signing/command-pub.pem"),
+		EnableWrite:            envBool("ENABLE_WRITE", false),
+		EnableApply:            envBool("ENABLE_APPLY", false),
+		EnableDebug:            envBool("ENABLE_DEBUG", false),
+		DebugImages:            splitList(env("DEBUG_IMAGES", "busybox:1.37")),
+		DebugNamespaces:        splitList(os.Getenv("DEBUG_NAMESPACES")),
+		ImpersonateActors:      envBool("IMPERSONATE_ACTORS", false),
+		WriteNamespaces:        splitList(os.Getenv("WRITE_NAMESPACES")),
+		EnableHelm:             envBool("ENABLE_HELM", false),
+		HelmNamespaces:         splitList(os.Getenv("HELM_NAMESPACES")),
+		HelmChartHosts:         splitList(strings.ToLower(os.Getenv("HELM_CHART_HOSTS"))),
+		HelmAllowClusterScoped: envBool("HELM_ALLOW_CLUSTER_SCOPED", false),
+		HelmCredentialsFile:    env("HELM_CREDENTIALS_FILE", "/etc/agent/helm/credentials.yaml"),
+		HelmRegistryConfig:     env("HELM_REGISTRY_CONFIG", "/etc/agent/helm/config.json"),
+		EnableLogs:             envBool("ENABLE_LOGS", false),
+		LogNamespaces:          splitList(os.Getenv("LOG_NAMESPACES")),
+		LogRedactPatterns:      lines(os.Getenv("LOG_REDACT_PATTERNS")),
+		HealthAddr:             env("HEALTH_ADDR", ":8081"),
+		AgentVersion:           env("AGENT_VERSION", "dev"),
+		EnrollURL:              os.Getenv("ENROLL_URL"),
+		CredSecretName:         os.Getenv("CRED_SECRET_NAME"),
+		PodNamespace:           os.Getenv("POD_NAMESPACE"),
+		CredDir:                os.Getenv("CRED_DIR"),
+		CollectExclude:         splitList(os.Getenv("COLLECT_EXCLUDE")),
+		CollectConfigMaps:      envBool("COLLECT_CONFIGMAPS", false),
+		CollectSecrets:         envBool("COLLECT_SECRETS", false),
+		CollectHelm:            envBool("COLLECT_HELM_RELEASES", false),
+		HelmHistory:            envBool("HELM_HISTORY", false),
+		CollectRBAC:            envBool("COLLECT_RBAC", false),
+		CollectExtra:           splitList(os.Getenv("COLLECT_EXTRA")),
 	}
 
 	// Prefer a mounted file so the token never shows up in `kubectl describe`.
@@ -128,6 +146,23 @@ func Load() (*Config, error) {
 	if c.EnableDebug && c.ImpersonateActors {
 		return nil, fmt.Errorf("ENABLE_DEBUG needs direct writes: the agent grants the access, so it cannot impersonate (IMPERSONATE_ACTORS=false)")
 	}
+
+	if len(c.HelmNamespaces) == 0 {
+		c.HelmNamespaces = c.WriteNamespaces
+	}
+	if len(c.HelmNamespaces) == 1 && c.HelmNamespaces[0] == "*" {
+		c.HelmNamespaces = nil
+	} else if c.EnableHelm && len(c.HelmNamespaces) == 0 {
+		return nil, fmt.Errorf("ENABLE_HELM needs the namespaces charts may be installed in: HELM_NAMESPACES (or WRITE_NAMESPACES), or HELM_NAMESPACES=* for any")
+	}
+	if c.EnableHelm && (!c.EnableWrite || !c.ImpersonateActors) {
+		return nil, fmt.Errorf("ENABLE_HELM installs charts as the requesting person: it needs ENABLE_WRITE=true and IMPERSONATE_ACTORS=true")
+	}
+	mib, err := strconv.Atoi(env("HELM_MAX_CHART_MIB", "10"))
+	if err != nil || mib < 1 || mib > 100 {
+		return nil, fmt.Errorf("HELM_MAX_CHART_MIB must be 1-100")
+	}
+	c.HelmMaxChartBytes = int64(mib) << 20
 
 	c.MetricsInterval, err = time.ParseDuration(env("METRICS_INTERVAL", "30s"))
 	if err != nil || c.MetricsInterval < 5*time.Second {

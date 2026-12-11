@@ -125,7 +125,7 @@ Settle these before you install. Each one maps to Helm values in section 5.
        -----BEGIN PUBLIC KEY-----
        ...
        -----END PUBLIC KEY-----
-   joinToken: kat_...
+   joinToken: op8t_...
    EOF
    ```
 
@@ -186,14 +186,14 @@ Keep the join token out of the file. Choose one of these ways to supply it:
 **Option A: pass it on the command line once** (simplest):
 
 ```bash
---set joinToken=kat_...
+--set joinToken=op8t_...
 ```
 
 **Option B: create the Secret yourself** (keeps the token out of Helm's release history, and suits GitOps or secret managers):
 
 ```bash
 kubectl create namespace oper8
-kubectl -n oper8 create secret generic oper8-join-token --from-literal=token=kat_...
+kubectl -n oper8 create secret generic oper8-join-token --from-literal=token=op8t_...
 # then in values:  existingJoinTokenSecret: oper8-join-token
 ```
 
@@ -220,7 +220,7 @@ helm template oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <versi
 helm upgrade --install oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <version> \
   -n oper8 --create-namespace \
   -f oper8-values-prod.yaml \
-  --set joinToken=kat_...          # omit if you used existingJoinTokenSecret
+  --set joinToken=op8t_...          # omit if you used existingJoinTokenSecret
 ```
 
 ### 4.6 Verify
@@ -289,7 +289,7 @@ Conventions:
 
 | Value | Type | Default | Required | Description |
 |---|---|---|---|---|
-| `joinToken` | string | `""` | For the first start only | The one-time join token (`kat_...`) from the console. The chart stores it in the Secret `<release>-join-token`, mounted as a file so it never appears in `kubectl describe pod`. Leave it empty on upgrades once the agent has enrolled |
+| `joinToken` | string | `""` | For the first start only | The one-time join token (`op8t_...`) from the console. The chart stores it in the Secret `<release>-join-token`, mounted as a file so it never appears in `kubectl describe pod`. Leave it empty on upgrades once the agent has enrolled |
 | `existingJoinTokenSecret` | string | `""` | No | The name of a Secret you created, in the release namespace, with the token under the key `token`. When set, the chart does not create its own join-token Secret and ignores `joinToken`. Use it with external secret managers or GitOps |
 
 The agent needs a token only when it has no valid stored certificate: on first install, or after the credentials Secret was deleted or the certificate expired (section 8.5).
@@ -752,7 +752,7 @@ Steps:
 
    ```bash
    helm upgrade oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <version> -n oper8 \
-     -f oper8-values-prod.yaml --set joinToken=kat_...
+     -f oper8-values-prod.yaml --set joinToken=op8t_...
    ```
 
 3. After `agent certificate issued`, remove the token again (step 4.7.2).
@@ -842,7 +842,7 @@ You need the **admin** role in oper8.
            send_resolved: true
            http_config:
              authorization:
-               credentials: kaa_...
+               credentials: op8a_...
    ```
 
    **The token is shown once.** oper8 stores only its hash. Keep it in your secret manager. If you lose it, delete the source and create a new one.
@@ -899,7 +899,7 @@ Notes:
 Store the token in a Secret in the monitoring namespace:
 
 ```bash
-kubectl -n monitoring create secret generic oper8-alerts --from-literal=token='kaa_...'
+kubectl -n monitoring create secret generic oper8-alerts --from-literal=token='op8a_...'
 ```
 
 Then, in the chart's values, mount the Secret into Alertmanager and add the receiver. The operator mounts each Secret in `alertmanagerSpec.secrets` at `/etc/alertmanager/secrets/<name>/`:
@@ -980,7 +980,7 @@ spec:
 
 1. **Alerting > Contact points > Add contact point**, integration **Webhook**.
 2. **URL**: the source's URL. **HTTP method**: `POST`.
-3. Under **Optional Webhook settings**: **Authorization header - Scheme** `Bearer`, **Authorization header - Credentials** the `kaa_...` token.
+3. Under **Optional Webhook settings**: **Authorization header - Scheme** `Bearer`, **Authorization header - Credentials** the `op8a_...` token.
 4. Keep **Disable resolved message** off.
 5. **Test**, then **Save**. Route alerts to it in **Notification policies**, as a nested policy matching `severity =~ critical|warning` with **Continue matching** on.
 
@@ -1002,7 +1002,7 @@ What oper8 accepts:
 
 ```http
 POST /api/alerts/alertmanager/<source-id>
-Authorization: Bearer kaa_...
+Authorization: Bearer op8a_...
 Content-Type: application/json
 ```
 
@@ -1050,7 +1050,7 @@ Send a test alert with a severity your source does not investigate. It is record
 
 ```bash
 URL=https://<your-oper8-console>/api/alerts/alertmanager/<source-id>
-TOKEN=kaa_...
+TOKEN=op8a_...
 curl -sS -X POST "$URL" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
   "version":"4","status":"firing","alerts":[{"status":"firing",
   "labels":{"alertname":"Oper8WebhookTest","severity":"test","cluster":"prod-eu-1"},

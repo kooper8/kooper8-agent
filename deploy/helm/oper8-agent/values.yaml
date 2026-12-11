@@ -59,6 +59,40 @@ write:
     users: []
     groups: []
 
+# Helm chart installs: change plans that install a chart from a repository
+# the control plane resolved (pinned by digest) as a new release, or
+# uninstall a release. They run as the person who asked, through
+# impersonation, so it needs write.mode=impersonate: the cluster's RBAC
+# decides what a chart may create, and nothing is granted to the agent's
+# ServiceAccount. The person needs, in the release's namespace, create,
+# get, list, update and delete on secrets (Helm keeps its releases there)
+# and the verbs on every kind the chart creates. Charts may create objects
+# only in the release's namespace, and cluster-scoped ones (CRDs,
+# ClusterRoles, webhooks...) only with allowClusterScoped.
+helm:
+  enabled: false
+  # -- Namespaces charts may be installed in (defaults to
+  # write.namespaces). One of the two is required; ["*"] allows any.
+  namespaces: []
+  # -- Let charts create cluster-scoped objects and install CRDs, still
+  # subject to the person's RBAC.
+  allowClusterScoped: false
+  # -- Hosts charts may be fetched from (e.g. [charts.bitnami.com,
+  # ghcr.io]); empty allows any public host. Hosts listed here may resolve
+  # to private addresses, for an in-house repository. Repositories on a
+  # port other than 443 also need it in networkPolicy.egressPorts.
+  chartHosts: []
+  # -- Largest chart archive, in MiB.
+  maxChartMiB: 10
+  # -- Secret with the logins for private repositories (the control plane
+  # never sends them): credentials.yaml, as
+  #   repositories:
+  #     - urlPrefix: https://charts.example.com/private/
+  #       username: ...
+  #       password: ...
+  # and/or config.json, a Docker config for private OCI registries.
+  credentialsSecret: ""
+
 # The read-logs tier: pod logs fetched on demand for one container at a
 # time (tail or a time window, at most 256 KiB), redacted in the agent
 # before they leave the cluster, never streamed in bulk. Each read is a
@@ -87,10 +121,12 @@ image:
 collect:
   # -- Kinds not to collect, e.g. [ReplicaSet, Job]. They get no RBAC either.
   exclude: []
-  # -- Collect ConfigMap and Secret names, labels and owners, never their
-  # data: the agent watches them through the metadata API. Off by default
-  # because RBAC cannot grant metadata-only access: turning one on lets the
-  # agent's ServiceAccount list the values too.
+  # -- Collect ConfigMaps and Secrets: names, labels, owners, a Secret's
+  # type and the keys of their data, never a value. The agent lists them
+  # whole and drops every value before caching or sending anything; the
+  # console shows the keys with values redacted. Off by default because
+  # the list permission this needs lets the agent's ServiceAccount read
+  # the values (RBAC cannot grant metadata-only access).
   configMapMetadata: false
   secretMetadata: false
   # -- Helm releases: the release Secrets Helm keeps (label owner=helm),
@@ -100,6 +136,15 @@ collect:
   # values, as with secretMetadata. Objects' Helm and Argo CD annotations
   # (release names only) are collected either way.
   helmReleases: false
+  # -- Helm release history: lets the console ask what changed between a
+  # release's revisions (chart and app version, objects added, removed or
+  # changed, with diffs). Unlike helmReleases this decodes the release
+  # Secrets' data, on request only. Values leave the cluster as key paths
+  # only, and a ConfigMap's or Secret's data as its keys (added, removed
+  # or changed), never a value; the rest of each rendered object is sent
+  # through the redactor (logs.redactPatterns). Needs list on Secrets,
+  # like helmReleases.
+  helmHistory: false
   # -- Collect Roles, ClusterRoles and their bindings (rules and subjects,
   # no data) for the RBAC analyzer: who may read Secrets, who holds
   # cluster-admin, who may escalate. Off by default: it maps the cluster's

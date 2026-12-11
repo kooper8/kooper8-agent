@@ -40,7 +40,7 @@ type fakeCA struct {
 
 func newFakeCA(t *testing.T) *fakeCA {
 	t.Helper()
-	f := &fakeCA{token: "kat_good", issueCN: "c1", ttl: time.Hour}
+	f := &fakeCA{token: "op8t_good", issueCN: "c1", ttl: time.Hour}
 	f.key, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "ca"},
@@ -119,7 +119,7 @@ func (f *fakeCA) manager(dir, token string) *Manager {
 func TestEnrollPersistsAndReloads(t *testing.T) {
 	f := newFakeCA(t)
 	dir := t.TempDir()
-	m := f.manager(dir, "kat_good")
+	m := f.manager(dir, "op8t_good")
 	if err := m.Init(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -147,15 +147,15 @@ func TestEnrollFailures(t *testing.T) {
 	if err := f.manager(t.TempDir(), "").Init(context.Background()); err == nil {
 		t.Fatal("no creds and no token must fail")
 	}
-	if err := f.manager(t.TempDir(), "kat_bad").Init(context.Background()); err == nil {
+	if err := f.manager(t.TempDir(), "op8t_bad").Init(context.Background()); err == nil {
 		t.Fatal("bad token must fail")
 	}
 	// A server that issues a cert for a different cluster must be refused.
 	f.issueCN = "other"
-	if err := f.manager(t.TempDir(), "kat_good").Init(context.Background()); err == nil {
+	if err := f.manager(t.TempDir(), "op8t_good").Init(context.Background()); err == nil {
 		t.Fatal("cert for another identity must be rejected")
 	}
-	m := f.manager(t.TempDir(), "kat_good")
+	m := f.manager(t.TempDir(), "op8t_good")
 	m.URL = "http://insecure"
 	if err := m.Init(context.Background()); err == nil {
 		t.Fatal("plain http enrollment URL must be rejected")
@@ -165,7 +165,7 @@ func TestEnrollFailures(t *testing.T) {
 func TestRenewRotatesKey(t *testing.T) {
 	f := newFakeCA(t)
 	f.ttl = 3 * time.Second // renew at ~2s
-	m := f.manager(t.TempDir(), "kat_good")
+	m := f.manager(t.TempDir(), "op8t_good")
 	if err := m.Init(context.Background()); err != nil {
 		t.Fatal(err)
 	}

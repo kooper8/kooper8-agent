@@ -118,7 +118,8 @@ func TestSummariesCarryTheirFields(t *testing.T) {
 		"PersistentVolumeClaim":   {`"requestBytes":10737418240`, `"storageClass":"fast"`},
 		"StorageClass":            {`"default":true`, `"bindingMode":"WaitForFirstConsumer"`},
 		"NetworkPolicy":           {`"ingressRules":1`, `"egressRules":2`, `"policyTypes":["Ingress","Egress"]`},
-		"Secret":                  {`"name":"db-creds"`, `"ownerKind":"ReplicaSet"`},
+		"Secret":                  {`"name":"db-creds"`, `"ownerKind":"ReplicaSet"`, `"type":"Opaque"`, `"keys":["password","url","username"]`},
+		"ConfigMap":               {`"keys":["LOG_LEVEL","app.yaml"]`, `"binaryKeys":["cert.der"]`, `"immutable":true`},
 	} {
 		s := sum(kind)
 		for _, w := range wants {

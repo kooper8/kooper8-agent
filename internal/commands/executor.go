@@ -44,17 +44,28 @@ type handler struct {
 	// asAgent: it runs as the agent's ServiceAccount even under
 	// impersonation (cluster-wide reads that are nobody's own).
 	asAgent bool
+	// timeout bounds the action (default 30s; the control plane waits as
+	// long, plus a margin).
+	timeout time.Duration
 	run     func(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPayload, e *Executor) (string, error)
 }
 
 var actions = func() map[string]handler {
 	m := map[string]handler{
-		protocol.ActionReadLogs:      {tier: TierReadLogs, sensitive: true, run: readLogs},
-		protocol.ActionAPIUsage:      {tier: TierReadMeta, clusterScoped: true, asAgent: true, run: apiUsage},
-		protocol.ActionVulnReports:   {tier: TierReadMeta, clusterScoped: true, asAgent: true, run: vulnReports},
+		protocol.ActionReadLogs:    {tier: TierReadLogs, sensitive: true, run: readLogs},
+		protocol.ActionAPIUsage:    {tier: TierReadMeta, clusterScoped: true, asAgent: true, run: apiUsage},
+		protocol.ActionVulnReports: {tier: TierReadMeta, clusterScoped: true, asAgent: true, run: vulnReports},
+		// Reads release Secrets' data: refused unless EnableHelmHistory.
+		protocol.ActionHelmHistory:   {tier: TierReadMeta, sensitive: true, asAgent: true, run: helmHistory},
 		protocol.ActionApplyManifest: {tier: protocol.TierApply, contract: true, run: applyManifest},
 		protocol.ActionDebugPod:      {tier: protocol.TierDebug, contract: true, run: debugPod},
 		protocol.ActionEndDebug:      {tier: protocol.TierDebug, contract: true, run: endDebug},
+		// Chart installs run as the person (impersonation is required),
+		// and take longer: a chart download, CRDs, and hooks.
+		protocol.ActionHelmInstall:   {tier: protocol.TierHelm, contract: true, timeout: 120 * time.Second, run: helmInstall},
+		protocol.ActionHelmUninstall: {tier: protocol.TierHelm, contract: true, timeout: 60 * time.Second, run: helmUninstall},
+		protocol.ActionHelmUpgrade:   {tier: protocol.TierHelm, contract: true, timeout: 120 * time.Second, run: helmUpgrade},
+		protocol.ActionHelmRollback:  {tier: protocol.TierHelm, contract: true, timeout: 120 * time.Second, run: helmRollback},
 	}
 	for name, mu := range mutations {
 		m[name] = handler{tier: TierWrite, clusterScoped: mu.clusterScoped, contract: true, run: mu.run}
@@ -78,15 +89,25 @@ type Policy struct {
 	// EnableDebug turns on debug sessions (with EnableWrite, without
 	// impersonation): debug_pod with an image from DebugImages, for at
 	// most DebugMaxMinutes, in DebugNamespaces (all when empty).
-	EnableDebug       bool
-	DebugImages       []string
-	DebugMaxMinutes   int
-	DebugNamespaces   []string
-	EnableLogs        bool
-	ImpersonateActors bool
-	WriteNamespaces   []string // empty = any namespace
-	LogNamespaces     []string // empty = any namespace
-	MaxReplicas       int32
+	EnableDebug     bool
+	DebugImages     []string
+	DebugMaxMinutes int
+	DebugNamespaces []string
+	EnableLogs      bool
+	// EnableHelmHistory turns on helm_history, which decodes Helm's
+	// release Secrets (values and ConfigMap/Secret data stay in the cluster).
+	EnableHelmHistory bool
+	// EnableHelm turns on helm_install and helm_uninstall (with
+	// EnableWrite and ImpersonateActors), in HelmNamespaces (nil: any).
+	// Charts may create cluster-scoped objects and CRDs only with
+	// HelmAllowClusterScoped.
+	EnableHelm             bool
+	HelmNamespaces         []string
+	HelmAllowClusterScoped bool
+	ImpersonateActors      bool
+	WriteNamespaces        []string // empty = any namespace
+	LogNamespaces          []string // empty = any namespace
+	MaxReplicas            int32
 }
 
 // Tiers lists the enabled capability tiers.
@@ -103,6 +124,9 @@ func (p Policy) Tiers() []string {
 		if p.EnableDebug && !p.ImpersonateActors {
 			t = append(t, protocol.TierDebug)
 		}
+		if p.EnableHelm && p.ImpersonateActors {
+			t = append(t, protocol.TierHelm)
+		}
 	}
 	return t
 }
@@ -118,6 +142,10 @@ type Executor struct {
 	Clients  ClientFactory
 	Redactor *redact.Redactor // read_logs refuses to run without one
 	Log      *slog.Logger
+	// Helm and Charts run helm_install and helm_uninstall; they refuse to
+	// run without them.
+	Helm   HelmFactory
+	Charts ChartFetcher
 }
 
 // Handle never panics into the transport and always returns a result.
@@ -156,7 +184,11 @@ func (e *Executor) Handle(ctx context.Context, sc protocol.SignedCommand) (res p
 		return res
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	timeout := h.timeout
+	if timeout == 0 {
+		timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out, err := h.run(ctx, client, p, e)
 	if err != nil {
@@ -183,7 +215,7 @@ func (e *Executor) authorize(p *protocol.CommandPayload) (handler, error) {
 	if !h.contract && (p.DryRun || p.ResourceVersion != "" || p.Plan != "") {
 		return h, fmt.Errorf("action %q does not take dryRun, resourceVersion or plan", p.Action)
 	}
-	if len(p.Manifest) > 0 && p.Action != protocol.ActionApplyManifest {
+	if len(p.Manifest) > 0 && p.Action != protocol.ActionApplyManifest && p.Action != protocol.ActionHelmInstall && p.Action != protocol.ActionHelmUpgrade {
 		return h, fmt.Errorf("action %q does not take a manifest", p.Action)
 	}
 	namespaces := e.Policy.WriteNamespaces
@@ -204,6 +236,16 @@ func (e *Executor) authorize(p *protocol.CommandPayload) (handler, error) {
 			return h, errors.New("debug sessions need write.mode=direct")
 		}
 		namespaces = e.Policy.DebugNamespaces
+	case protocol.TierHelm:
+		switch {
+		case !e.Policy.EnableWrite || !e.Policy.EnableHelm:
+			return h, errors.New("Helm installs are disabled on this cluster (ENABLE_HELM=false)")
+		case !e.Policy.ImpersonateActors:
+			// A chart may create anything its person may: never the
+			// agent's own account.
+			return h, errors.New("Helm installs need write.mode=impersonate")
+		}
+		namespaces = e.Policy.HelmNamespaces
 	case TierWrite:
 		if !e.Policy.EnableWrite {
 			return h, errors.New("write actions are disabled on this cluster (ENABLE_WRITE=false)")
@@ -239,6 +281,9 @@ func (e *Executor) authorize(p *protocol.CommandPayload) (handler, error) {
 			if h.tier == protocol.TierDebug {
 				list = "DEBUG_NAMESPACES"
 			}
+			if h.tier == protocol.TierHelm {
+				list = "HELM_NAMESPACES"
+			}
 			return h, fmt.Errorf("namespace %q is not in %s", p.Namespace, list)
 		}
 	}
@@ -267,31 +312,6 @@ func validateActor(a *protocol.Actor) error {
 	return nil
 }
 
-// explainForbidden turns the API server's 403s under impersonation into
-// something the person can act on. The raw message is easy to misread: on
-// Kubernetes 1.35+ (constrained impersonation) a missing legacy
-// `impersonate` grant is reported as "cannot impersonate-on:user-info:get",
-// which says nothing about the allowlist being the problem.
-func explainForbidden(err error, actor *protocol.Actor) error {
-	if actor == nil || !apierrors.IsForbidden(err) {
-		return err
-	}
-	who := fmt.Sprintf("%q", actor.User)
-	if len(actor.Groups) > 0 {
-		who += fmt.Sprintf(" (groups %q)", actor.Groups)
-	}
-	if strings.Contains(err.Error(), "cannot impersonate") {
-		fix := "add the user to write.impersonate.users"
-		if len(actor.Groups) > 0 {
-			fix += " and each group to write.impersonate.groups"
-		}
-		return fmt.Errorf("the agent is not allowed to impersonate %s: %s in the Helm values "+
-			"(or the oper8-impersonate ClusterRole) and retry: %w", who, fix, err)
-	}
-	return fmt.Errorf("%s is not allowed to do this: with write.mode=impersonate the agent acts "+
-		"as the person asking, so their own Kubernetes RBAC must grant it: %w", who, err)
-}
-
 func (e *Executor) actorFor(p *protocol.CommandPayload) *protocol.Actor {
 	if e.Policy.ImpersonateActors {
 		return p.Actor
@@ -317,4 +337,29 @@ func NewClientFactory(base *rest.Config, defaultClient kubernetes.Interface) Cli
 		cfg.Impersonate = rest.ImpersonationConfig{UserName: actor.User, Groups: actor.Groups}
 		return kubernetes.NewForConfig(cfg)
 	}
+}
+
+// explainForbidden turns the API server's 403s under impersonation into
+// something the person can act on. The raw message is easy to misread: on
+// Kubernetes 1.35+ (constrained impersonation) a missing legacy
+// `impersonate` grant is reported as "cannot impersonate-on:user-info:get",
+// which says nothing about the allowlist being the problem.
+func explainForbidden(err error, actor *protocol.Actor) error {
+	if actor == nil || !apierrors.IsForbidden(err) {
+		return err
+	}
+	who := fmt.Sprintf("%q", actor.User)
+	if len(actor.Groups) > 0 {
+		who += fmt.Sprintf(" (groups %q)", actor.Groups)
+	}
+	if strings.Contains(err.Error(), "cannot impersonate") {
+		fix := "add the user to write.impersonate.users"
+		if len(actor.Groups) > 0 {
+			fix += " and each group to write.impersonate.groups"
+		}
+		return fmt.Errorf("the agent is not allowed to impersonate %s: %s in the Helm values "+
+			"(or the oper8-impersonate ClusterRole) and retry: %w", who, fix, err)
+	}
+	return fmt.Errorf("%s is not allowed to do this: with write.mode=impersonate the agent acts "+
+		"as the person asking, so their own Kubernetes RBAC must grant it: %w", who, err)
 }

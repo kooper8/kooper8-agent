@@ -56,7 +56,7 @@ You need `kubectl` and `helm` pointed at the cluster, and an oper8 account (its 
      publicKeys: |
        -----BEGIN PUBLIC KEY-----
        ...
-   joinToken: kat_...
+   joinToken: op8t_...
    EOF
    ```
 
@@ -93,7 +93,7 @@ helm upgrade --install oper8 deploy/helm/oper8-agent -n oper8 --create-namespace
   --set backend.enrollUrl=https://enroll.example.com \
   --set-file backend.caBundle=ca.crt \
   --set-file commandSigning.publicKeys=command-pub.pem \
-  --set joinToken=kat_... \
+  --set joinToken=op8t_... \
   --set image.repository=registry.example.com/acme/oper8-agent --set image.digest=sha256:...
 ```
 
@@ -152,7 +152,7 @@ ENROLL_URL=https://enroll.example.com \
 BACKEND_CA_FILE=ca.crt \
 COMMAND_PUBKEY_FILE=command-pub.pem \
 CRED_DIR=./creds \
-JOIN_TOKEN=kat_... \
+JOIN_TOKEN=op8t_... \
 go run ./cmd/agent
 ```
 
@@ -230,6 +230,12 @@ The agent reads all of its settings from the environment (`internal/config/confi
 | `DEBUG_IMAGES` | `busybox:1.37` | `write.debug.images` | Comma-separated images a debug container may run |
 | `DEBUG_MAX_MINUTES` | `60` | `write.debug.maxMinutes` | Longest debug session, 1 to 60 |
 | `DEBUG_NAMESPACES` | `WRITE_NAMESPACES` | `write.debug.namespaces` | Comma-separated namespaces debug sessions may run in (empty: all) |
+| `ENABLE_HELM` | `false` | `helm.enabled` (with `write.mode=impersonate`) | Chart installs (`helm_install`, `helm_uninstall`) as the person. Needs `ENABLE_WRITE` and `IMPERSONATE_ACTORS` |
+| `HELM_NAMESPACES` | `WRITE_NAMESPACES` | `helm.namespaces` | Namespaces charts may be installed into (`*`: any). Required with `ENABLE_HELM` |
+| `HELM_ALLOW_CLUSTER_SCOPED` | `false` | `helm.allowClusterScoped` | Let charts create cluster-scoped objects and CRDs |
+| `HELM_CHART_HOSTS` | any public host | `helm.chartHosts` | Comma-separated hosts charts may be fetched from (a private address must be listed) |
+| `HELM_MAX_CHART_MIB` | `10` | `helm.maxChartMiB` | Largest chart archive (1-100) |
+| `HELM_CREDENTIALS_FILE`, `HELM_REGISTRY_CONFIG` | unset | `helm.credentialsSecret` | Logins for private repositories and registries, from a mounted Secret |
 
 ### Logs
 
@@ -239,14 +245,23 @@ The agent reads all of its settings from the environment (`internal/config/confi
 | `LOG_NAMESPACES` | all namespaces | `logs.namespaces` | Comma-separated namespaces logs may be read in |
 | `LOG_REDACT_PATTERNS` | unset | `logs.redactPatterns` | Extra RE2 patterns to redact, **one per line**, on top of the built-in ones |
 
+Logs are off by default. To turn them on for an installed agent:
+
+```bash
+helm upgrade oper8 deploy/helm/oper8-agent -n oper8 --reuse-values --set logs.enabled=true
+```
+
+The value is `logs.enabled`, plural. Helm accepts a misspelled key such as `log.enabled` without complaint and the chart ignores it, so the agent stays without logs. Check what the release actually has with `helm get values oper8 -n oper8`.
+
 ### Collection
 
 | Variable | Default | Chart value | Purpose |
 |---|---|---|---|
 | `COLLECT_EXCLUDE` | unset | `collect.exclude` | Comma-separated kinds not to collect, e.g. `ReplicaSet,Job` |
-| `COLLECT_CONFIGMAPS` | `false` | `collect.configMapMetadata` | ConfigMap names, labels and owners, never data |
-| `COLLECT_SECRETS` | `false` | `collect.secretMetadata` | Secret names, labels and owners, never data |
+| `COLLECT_CONFIGMAPS` | `false` | `collect.configMapMetadata` | ConfigMap names, labels, owners and data keys, never values |
+| `COLLECT_SECRETS` | `false` | `collect.secretMetadata` | Secret names, labels, owners, type and data keys, never values |
 | `COLLECT_HELM_RELEASES` | `false` | `collect.helmReleases` | Helm release Secrets as `HelmRevision`, metadata only |
+| `HELM_HISTORY` | `false` | `collect.helmHistory` | On request (`helm_history`), decode a release's Secrets and send what changed between revisions: values as key paths only, ConfigMap/Secret data as keys only, the rest redacted |
 | `COLLECT_RBAC` | `false` | `collect.rbac` | Roles, ClusterRoles and their bindings, for the RBAC analyzer |
 | `COLLECT_EXTRA` | unset | `collect.extraResources` | Comma-separated custom resources as `group/resource`, metadata only (at most 32) |
 | `METRICS_INTERVAL` | `30s` | `metricsInterval` | `metrics.k8s.io` poll interval, at least `5s` |

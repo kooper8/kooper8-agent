@@ -37,3 +37,42 @@ func TestDebugConfig(t *testing.T) {
 		t.Fatalf("debug with impersonation: %v", err)
 	}
 }
+
+func TestHelmConfig(t *testing.T) {
+	base(t)
+	c, err := Load()
+	if err != nil || c.EnableHelm || c.HelmMaxChartBytes != 10<<20 {
+		t.Fatalf("defaults: %+v %v", c, err)
+	}
+	t.Setenv("ENABLE_HELM", "true")
+	t.Setenv("HELM_NAMESPACES", "web")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "IMPERSONATE_ACTORS") {
+		t.Fatalf("helm without impersonation: %v", err)
+	}
+	t.Setenv("ENABLE_WRITE", "true")
+	t.Setenv("IMPERSONATE_ACTORS", "true")
+	if c, err = Load(); err != nil || strings.Join(c.HelmNamespaces, ",") != "web" {
+		t.Fatalf("helm: %+v %v", c, err)
+	}
+	t.Setenv("HELM_NAMESPACES", "")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "HELM_NAMESPACES") {
+		t.Fatalf("helm without namespaces: %v", err)
+	}
+	t.Setenv("WRITE_NAMESPACES", "shop")
+	if c, err = Load(); err != nil || strings.Join(c.HelmNamespaces, ",") != "shop" {
+		t.Fatalf("helm namespaces from WRITE_NAMESPACES: %+v %v", c, err)
+	}
+	t.Setenv("HELM_NAMESPACES", "*")
+	if c, err = Load(); err != nil || c.HelmNamespaces != nil {
+		t.Fatalf("any namespace: %+v %v", c, err)
+	}
+	t.Setenv("HELM_CHART_HOSTS", "Charts.Example.com, ghcr.io")
+	t.Setenv("HELM_MAX_CHART_MIB", "20")
+	if c, err = Load(); err != nil || strings.Join(c.HelmChartHosts, ",") != "charts.example.com,ghcr.io" || c.HelmMaxChartBytes != 20<<20 {
+		t.Fatalf("hosts and size: %+v %v", c, err)
+	}
+	t.Setenv("HELM_MAX_CHART_MIB", "0")
+	if _, err := Load(); err == nil {
+		t.Fatal("HELM_MAX_CHART_MIB=0")
+	}
+}

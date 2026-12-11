@@ -22,7 +22,7 @@ const MaxExtraResources = 32
 type Options struct {
 	// Exclude lists wire kinds not to collect, e.g. ReplicaSet.
 	Exclude []string
-	// ConfigMaps and Secrets turn on their metadata-only profiles.
+	// ConfigMaps and Secrets turn on their keys-only profiles.
 	ConfigMaps bool
 	Secrets    bool
 	// HelmReleases turns on HelmRevision: Helm's release Secrets,

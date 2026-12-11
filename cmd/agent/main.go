@@ -92,10 +92,15 @@ func run(log *slog.Logger) error {
 		DebugMaxMinutes:   cfg.DebugMaxMinutes,
 		DebugNamespaces:   cfg.DebugNamespaces,
 		EnableLogs:        cfg.EnableLogs,
+		EnableHelmHistory: cfg.HelmHistory,
 		ImpersonateActors: cfg.ImpersonateActors,
 		WriteNamespaces:   cfg.WriteNamespaces,
 		LogNamespaces:     cfg.LogNamespaces,
 		MaxReplicas:       cfg.MaxReplicas,
+
+		EnableHelm:             cfg.EnableHelm,
+		HelmNamespaces:         cfg.HelmNamespaces,
+		HelmAllowClusterScoped: cfg.HelmAllowClusterScoped,
 	}
 	exec := &commands.Executor{
 		Verifier: commands.NewVerifier(cfg.ClusterID, keys...),
@@ -103,6 +108,21 @@ func run(log *slog.Logger) error {
 		Policy:   policy,
 		Clients:  commands.NewClientFactory(restCfg, kube),
 		Log:      log.With("component", "commands"),
+	}
+	if cfg.EnableHelm {
+		creds, err := commands.LoadHelmCredentials(cfg.HelmCredentialsFile)
+		if err != nil {
+			return fmt.Errorf("HELM_CREDENTIALS_FILE: %w", err)
+		}
+		exec.Helm = commands.NewHelmFactory(restCfg, log.With("component", "helm"))
+		exec.Charts = &commands.HTTPChartFetcher{
+			AllowedHosts:   cfg.HelmChartHosts,
+			MaxBytes:       cfg.HelmMaxChartBytes,
+			Credentials:    creds,
+			RegistryConfig: cfg.HelmRegistryConfig,
+		}
+		log.Info("helm installs enabled", "namespaces", cfg.HelmNamespaces, "clusterScoped", cfg.HelmAllowClusterScoped,
+			"chartHosts", cfg.HelmChartHosts, "privateRepos", len(creds))
 	}
 
 	var clientCert func() (*tls.Certificate, error)

@@ -443,6 +443,43 @@ func pruneEvent(e *corev1.Event) *corev1.Event {
 	}
 }
 
+// pruneConfigMap keeps the data's keys and drops every value before the
+// object is cached: the agent lists ConfigMaps whole (RBAC cannot narrow
+// list to metadata), and a value must not outlive the transform.
+func pruneConfigMap(c *corev1.ConfigMap) *corev1.ConfigMap {
+	out := &corev1.ConfigMap{ObjectMeta: pruneMeta(c.ObjectMeta), Immutable: c.Immutable}
+	if len(c.Data) > 0 {
+		out.Data = make(map[string]string, len(c.Data))
+		for k := range c.Data {
+			out.Data[k] = ""
+		}
+	}
+	if len(c.BinaryData) > 0 {
+		out.BinaryData = make(map[string][]byte, len(c.BinaryData))
+		for k := range c.BinaryData {
+			out.BinaryData[k] = nil
+		}
+	}
+	return out
+}
+
+// pruneSecret: as pruneConfigMap. Type says what the keys hold (tls,
+// dockerconfigjson, a ServiceAccount token); it is not a value.
+func pruneSecret(s *corev1.Secret) *corev1.Secret {
+	out := &corev1.Secret{ObjectMeta: pruneMeta(s.ObjectMeta), Type: s.Type, Immutable: s.Immutable}
+	keys := make(map[string][]byte, len(s.Data)+len(s.StringData))
+	for k := range s.Data {
+		keys[k] = nil
+	}
+	for k := range s.StringData { // write-only, never returned by the API server; kept for safety
+		keys[k] = nil
+	}
+	if len(keys) > 0 {
+		out.Data = keys
+	}
+	return out
+}
+
 func pruneMetadata(m *metav1.PartialObjectMetadata) *metav1.PartialObjectMetadata {
 	return &metav1.PartialObjectMetadata{TypeMeta: m.TypeMeta, ObjectMeta: pruneMeta(m.ObjectMeta)}
 }

@@ -21,7 +21,7 @@ rules:
     resources: ["configmaps"]
     verbs: ["list", "watch"]
   {{- end }}
-  {{- if or (and .Values.collect.secretMetadata (not (has "Secret" .Values.collect.exclude))) (and .Values.collect.helmReleases (not (has "HelmRevision" .Values.collect.exclude))) }}
+  {{- if or (and .Values.collect.secretMetadata (not (has "Secret" .Values.collect.exclude))) (and .Values.collect.helmReleases (not (has "HelmRevision" .Values.collect.exclude))) .Values.collect.helmHistory }}
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["list", "watch"]

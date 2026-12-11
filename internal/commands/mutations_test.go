@@ -286,7 +286,13 @@ func TestEveryWriteActionHasAKindAndProfile(t *testing.T) {
 			t.Errorf("%s: %+v", a, h)
 		}
 	}
-	if len(protocol.ActionKinds) != len(mutations)+2 {
-		t.Errorf("protocol lists %d write actions, the agent %d (+2 debug)", len(protocol.ActionKinds), len(mutations))
+	// So are the Helm actions.
+	for _, a := range []string{protocol.ActionHelmInstall, protocol.ActionHelmUninstall, protocol.ActionHelmUpgrade, protocol.ActionHelmRollback} {
+		if h, ok := actions[a]; !ok || h.tier != protocol.TierHelm || !h.contract || protocol.ActionKinds[a] != protocol.HelmReleaseKind {
+			t.Errorf("%s: %+v", a, h)
+		}
+	}
+	if len(protocol.ActionKinds) != len(mutations)+6 {
+		t.Errorf("protocol lists %d write actions, the agent %d (+2 debug, +4 helm)", len(protocol.ActionKinds), len(mutations))
 	}
 }

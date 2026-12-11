@@ -9,7 +9,7 @@ trap 'rm -rf "$WORK"' EXIT
 printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' >"$WORK/ca.crt"
 printf -- '-----BEGIN PUBLIC KEY-----\nMCow\n-----END PUBLIC KEY-----\n' >"$WORK/pub.pem"
 BASE=(--set clusterId=ci --set backend.url=wss://gw.example.com/agent --set backend.enrollUrl=https://gw.example.com:8444
-  --set-file backend.caBundle="$WORK/ca.crt" --set-file commandSigning.publicKeys="$WORK/pub.pem" --set joinToken=kat_x)
+  --set-file backend.caBundle="$WORK/ca.crt" --set-file commandSigning.publicKeys="$WORK/pub.pem" --set joinToken=op8t_x)
 
 helm lint "$CHART" "${BASE[@]}"
 
@@ -87,6 +87,9 @@ grep -qF '"clusterroles"' "$WORK/out.yaml" && { echo "FAIL: RBAC objects readabl
 ok "helm releases" --set collect.helmReleases=true
 grep -q 'COLLECT_HELM_RELEASES, value: "true"' "$WORK/out.yaml" || { echo "FAIL: collect.helmReleases did not set COLLECT_HELM_RELEASES" >&2; exit 1; }
 grep -A1 -F 'resources: ["secrets"]' "$WORK/out.yaml" | grep -qF '"list", "watch"' || { echo "FAIL: collect.helmReleases did not grant secrets list" >&2; exit 1; }
+ok "helm history" --set collect.helmHistory=true
+grep -q 'HELM_HISTORY, value: "true"' "$WORK/out.yaml" || { echo "FAIL: collect.helmHistory did not set HELM_HISTORY" >&2; exit 1; }
+grep -A1 -F 'resources: ["secrets"]' "$WORK/out.yaml" | grep -qF '"list", "watch"' || { echo "FAIL: collect.helmHistory did not grant secrets list" >&2; exit 1; }
 ok "read-only again"
 grep -A1 -F 'resources: ["secrets"]' "$WORK/out.yaml" | grep -qF '"list"' && { echo "FAIL: the default install lists secrets" >&2; exit 1; }
 grep -q 'ENABLE_APPLY, value: "false"' "$WORK/out.yaml" || { echo "FAIL: apply not off by default" >&2; exit 1; }
@@ -116,6 +119,19 @@ writerole | grep -A1 -F 'resources: ["poddisruptionbudgets"]' | grep -qF '"list"
 ok "direct writes in namespaces" --set write.mode=direct --set 'write.namespaces={shop}'
 if writerole | grep -qF 'pods/eviction'; then echo "FAIL: a namespace-limited install can drain nodes" >&2; exit 1; fi
 ok "impersonation" --set write.mode=impersonate --set 'write.impersonate.users={alice@example.com}'
+
+grep -q 'ENABLE_HELM, value: "false"' "$WORK/out.yaml" || { echo "FAIL: helm installs not off by default" >&2; exit 1; }
+refused "helm without impersonation" "needs write.mode=impersonate" --set write.mode=direct --set helm.enabled=true --set 'helm.namespaces={shop}'
+refused "helm without namespaces" "needs helm.namespaces" --set write.mode=impersonate --set 'write.impersonate.users={alice@example.com}' --set helm.enabled=true
+ok "helm" --set write.mode=impersonate --set 'write.impersonate.users={alice@example.com}' --set helm.enabled=true \
+  --set 'helm.namespaces={shop}' --set helm.credentialsSecret=helm-creds
+grep -q 'ENABLE_HELM, value: "true"' "$WORK/out.yaml" || { echo "FAIL: helm.enabled did not set ENABLE_HELM" >&2; exit 1; }
+grep -q 'HELM_NAMESPACES, value: "shop"' "$WORK/out.yaml" || { echo "FAIL: HELM_NAMESPACES not passed" >&2; exit 1; }
+grep -q 'mountPath: /tmp' "$WORK/out.yaml" || { echo "FAIL: helm needs a writable /tmp" >&2; exit 1; }
+grep -q 'secretName: helm-creds' "$WORK/out.yaml" || { echo "FAIL: helm.credentialsSecret not mounted" >&2; exit 1; }
+grep -Eq 'name: t-(helm|apply|write)$' "$WORK/out.yaml" && { echo "FAIL: impersonated helm granted the ServiceAccount" >&2; exit 1; }
+ok "helm namespaces from writes" --set write.mode=impersonate --set 'write.impersonate.users={alice@example.com}' --set helm.enabled=true --set 'write.namespaces={web}'
+grep -q 'HELM_NAMESPACES, value: "web"' "$WORK/out.yaml" || { echo "FAIL: HELM_NAMESPACES did not default to write.namespaces" >&2; exit 1; }
 
 refused "bad cluster id" "clusterId is required" --set clusterId=Not_Valid
 refused "plain ws backend" "must start with wss://" --set backend.url=ws://gw.example.com/agent

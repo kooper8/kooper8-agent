@@ -8,3 +8,12 @@ Recommended: enforce the restricted Pod Security Standard on this namespace:
 
 The join token is single-use. After the first successful start you can remove it:
   helm upgrade {{ .Release.Name }} <chart> --reuse-values --set joinToken=""
+{{- if .Values.helm.enabled }}
+
+Helm chart installs are on (namespaces: {{ join ", " (default .Values.write.namespaces .Values.helm.namespaces) }}).
+They run as the person who proposed the plan. Grant installers, in those
+namespaces, the verbs Helm needs, for example:
+  kubectl create rolebinding helm-installers --clusterrole=edit --group=<installers> -n <namespace>
+(edit covers Secrets, where Helm stores releases, and most namespaced kinds;
+charts that create Roles need admin.)
+{{- end }}

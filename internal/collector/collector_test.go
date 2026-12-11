@@ -121,8 +121,9 @@ func TestResolve(t *testing.T) {
 		if p.Kind == "Application.argoproj.io" && (!p.MetadataOnly || p.GVR.Version != "v1alpha1" || !p.Namespaced) {
 			t.Errorf("custom resource profile = %+v", p)
 		}
-		if p.Kind == "ConfigMap" && !p.MetadataOnly {
-			t.Error("ConfigMaps must be metadata-only")
+		// ConfigMaps are listed whole so their keys can be sent; prune drops the values.
+		if p.Kind == "ConfigMap" && p.MetadataOnly {
+			t.Error("ConfigMaps must be collected typed, for their keys")
 		}
 	}
 }
@@ -186,15 +187,15 @@ func TestCollectorEndToEnd(t *testing.T) {
 		ObjectMeta: fullMeta("prod", "db"),
 		Spec:       appsv1.StatefulSetSpec{Replicas: i32(3), Selector: fullSelector("db"), Template: fullTemplate("db")},
 	}
-	kube := k8sfake.NewSimpleClientset(fullPod(), fullNode(), fullDeployment(), sts,
+	cm := &corev1.ConfigMap{ObjectMeta: fullMeta("prod", "settings"), Data: map[string]string{"DB_URL": planted}}
+	kube := k8sfake.NewSimpleClientset(fullPod(), fullNode(), fullDeployment(), sts, cm,
 		&corev1.Namespace{ObjectMeta: fullMeta("", "prod")})
 	kube.Discovery().(*fakediscovery.FakeDiscovery).Resources = servedAPIs()
 
-	cm := &metav1.PartialObjectMetadata{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "ConfigMap"}, ObjectMeta: fullMeta("prod", "settings")}
 	app := &metav1.PartialObjectMetadata{TypeMeta: metav1.TypeMeta{APIVersion: "argoproj.io/v1alpha1", Kind: "Application"}, ObjectMeta: fullMeta("argocd", "shop")}
 	scheme := metadatafake.NewTestScheme()
 	_ = metav1.AddMetaToScheme(scheme)
-	meta := metadatafake.NewSimpleMetadataClient(scheme, cm, app)
+	meta := metadatafake.NewSimpleMetadataClient(scheme, app)
 
 	out := transport.NewOutbox(1000)
 	c := New(kube, meta, metricsfake.NewSimpleClientset(), out, time.Hour, Options{
@@ -227,6 +228,9 @@ func TestCollectorEndToEnd(t *testing.T) {
 	}
 	if snap[0].kind != "Namespace" {
 		t.Errorf("snapshot starts with %s, want namespaces first", snap[0].kind)
+	}
+	if keys, _ := json.Marshal(byKind["ConfigMap"].object["keys"]); string(keys) != `["DB_URL"]` {
+		t.Errorf("configmap keys = %s, want [\"DB_URL\"]", keys)
 	}
 	if byKind["StatefulSet"].object["selector"] != "app=db,tier in (backend,web)" {
 		t.Errorf("statefulset = %v", byKind["StatefulSet"].object)

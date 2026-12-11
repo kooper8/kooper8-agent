@@ -267,14 +267,13 @@ func serviceAccountOf(kind string, obj map[string]any) string {
 }
 
 // summarizeApplied is obj as the agent collects it. ConfigMaps are
-// collected as metadata only, and so summarized.
+// collected as their keys, never values, and so summarized.
 func summarizeApplied(kind string, obj runtime.Object) (json.RawMessage, error) {
 	if obj == nil {
 		return json.RawMessage("null"), nil
 	}
 	if kind == "ConfigMap" {
-		cm := obj.(*corev1.ConfigMap)
-		return json.Marshal(collector.SanitizeMetadata(&metav1.PartialObjectMetadata{TypeMeta: cm.TypeMeta, ObjectMeta: cm.ObjectMeta}))
+		return json.Marshal(collector.SanitizeConfigMap(obj.(*corev1.ConfigMap)))
 	}
 	return summarize(kind, obj.(metav1.Object))
 }

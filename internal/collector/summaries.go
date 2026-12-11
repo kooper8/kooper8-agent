@@ -2,6 +2,7 @@ package collector
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"time"
 
@@ -20,11 +21,28 @@ import (
 // every field is an explicit choice, and none may carry a value from a
 // Secret, a ConfigMap, an env var or an annotation outside the allowlist.
 
-// Metadata is the summary of metadata-only kinds: ConfigMaps, Secrets and
-// custom resources. Their content is never read: the agent watches them
-// through the metadata API, so the API server does not send it.
+// Metadata is the summary of metadata-only kinds: custom resources and
+// Helm's release Secrets. Their content is never read: the agent watches
+// them through the metadata API, so the API server does not send it.
 type Metadata struct {
 	ObjectMeta
+}
+
+// ConfigMap: the data's keys, never a value (pruneConfigMap drops them
+// before the cache). The same rule as Helm history's ConfigMap diffs.
+type ConfigMap struct {
+	ObjectMeta
+	Keys       []string `json:"keys"`
+	BinaryKeys []string `json:"binaryKeys,omitempty"`
+	Immutable  bool     `json:"immutable,omitempty"`
+}
+
+// Secret: its type and the data's keys, never a value.
+type Secret struct {
+	ObjectMeta
+	Type      string   `json:"type"`
+	Keys      []string `json:"keys"`
+	Immutable bool     `json:"immutable,omitempty"`
 }
 
 type Namespace struct {
@@ -258,6 +276,35 @@ func SanitizeHelmRevision(m *metav1.PartialObjectMetadata) HelmRevision {
 		out.UpdatedAt = &t
 	}
 	return out
+}
+
+// sortedKeys returns m's keys in order: the wire must not churn on map order.
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func SanitizeConfigMap(c *corev1.ConfigMap) ConfigMap {
+	out := ConfigMap{ObjectMeta: sanitizeMeta(c), Keys: sortedKeys(c.Data), Immutable: deref(c.Immutable)}
+	if len(c.BinaryData) > 0 {
+		out.BinaryKeys = sortedKeys(c.BinaryData)
+	}
+	return out
+}
+
+func SanitizeSecret(s *corev1.Secret) Secret {
+	keys := map[string]struct{}{}
+	for k := range s.Data {
+		keys[k] = struct{}{}
+	}
+	for k := range s.StringData {
+		keys[k] = struct{}{}
+	}
+	return Secret{ObjectMeta: sanitizeMeta(s), Type: string(s.Type), Keys: sortedKeys(keys), Immutable: deref(s.Immutable)}
 }
 
 func SanitizeNamespace(n *corev1.Namespace) Namespace {

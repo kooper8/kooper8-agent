@@ -95,12 +95,14 @@ func builtinProfiles() []Profile {
 	}
 }
 
-// Opt-in metadata-only profiles. Off by default because Kubernetes RBAC
-// cannot grant metadata-only access: the agent asks for metadata, but the
-// list permission it needs would let its ServiceAccount read values too.
+// Opt-in ConfigMap and Secret profiles: names, labels, owners, a Secret's
+// type and the data's keys, never a value. The agent lists them whole (the
+// list permission RBAC grants would let it read values anyway) and prunes
+// every value in the informer's transform, before the object is cached.
+// Off by default because that permission is broad.
 var (
-	configMapProfile = metadataProfile("ConfigMap", schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}, true)
-	secretProfile    = metadataProfile("Secret", schema.GroupVersionResource{Version: "v1", Resource: "secrets"}, true)
+	configMapProfile = typed("ConfigMap", "", "v1", "configmaps", true, pruneConfigMap, SanitizeConfigMap)
+	secretProfile    = typed("Secret", "", "v1", "secrets", true, pruneSecret, SanitizeSecret)
 )
 
 // helmProfile collects Helm's release Secrets (owner=helm) as HelmRevision,

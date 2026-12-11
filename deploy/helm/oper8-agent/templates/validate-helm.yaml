@@ -1,0 +1,9 @@
+{{- /* Helm chart installs run as the requesting person, in named namespaces. */ -}}
+{{- if .Values.helm.enabled }}
+{{- if ne .Values.write.mode "impersonate" }}
+{{- fail "helm.enabled installs charts as the requesting person: it needs write.mode=impersonate" }}
+{{- end }}
+{{- if and (empty .Values.helm.namespaces) (empty .Values.write.namespaces) }}
+{{- fail "helm.enabled needs helm.namespaces (or write.namespaces): the namespaces charts may be installed in, or [\"*\"] for any" }}
+{{- end }}
+{{- end }}

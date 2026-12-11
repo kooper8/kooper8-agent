@@ -57,8 +57,23 @@ spec:
             - { name: COLLECT_CONFIGMAPS, value: {{ .Values.collect.configMapMetadata | quote }} }
             - { name: COLLECT_SECRETS, value: {{ .Values.collect.secretMetadata | quote }} }
             - { name: COLLECT_HELM_RELEASES, value: {{ .Values.collect.helmReleases | quote }} }
+            - { name: HELM_HISTORY, value: {{ .Values.collect.helmHistory | quote }} }
             - { name: COLLECT_RBAC, value: {{ .Values.collect.rbac | quote }} }
             - { name: COLLECT_EXTRA, value: {{ join "," .Values.collect.extraResources | quote }} }
+            {{- $helm := and .Values.helm.enabled (eq .Values.write.mode "impersonate") }}
+            - { name: ENABLE_HELM, value: {{ $helm | quote }} }
+            {{- if $helm }}
+            - { name: HELM_NAMESPACES, value: {{ join "," (default .Values.write.namespaces .Values.helm.namespaces) | quote }} }
+            - { name: HELM_ALLOW_CLUSTER_SCOPED, value: {{ .Values.helm.allowClusterScoped | quote }} }
+            - { name: HELM_CHART_HOSTS, value: {{ join "," .Values.helm.chartHosts | quote }} }
+            - { name: HELM_MAX_CHART_MIB, value: {{ .Values.helm.maxChartMiB | quote }} }
+            - { name: HELM_CREDENTIALS_FILE, value: /etc/agent/helm/credentials.yaml }
+            - { name: HELM_REGISTRY_CONFIG, value: /etc/agent/helm/config.json }
+            # Helm's caches: the root filesystem is read-only.
+            - { name: HELM_CACHE_HOME, value: /tmp/helm/cache }
+            - { name: HELM_CONFIG_HOME, value: /tmp/helm/config }
+            - { name: HELM_DATA_HOME, value: /tmp/helm/data }
+            {{- end }}
             - { name: AGENT_VERSION, value: {{ default .Chart.AppVersion .Values.image.tag | quote }} }
             {{- with .Values.proxy.httpsProxy }}
             - { name: HTTPS_PROXY, value: {{ . | quote }} }
@@ -80,6 +95,12 @@ spec:
           volumeMounts:
             - { name: trust, mountPath: /etc/agent/trust, readOnly: true }
             - { name: join, mountPath: /etc/agent/join, readOnly: true }
+            {{- if $helm }}
+            - { name: tmp, mountPath: /tmp }
+            {{- with .Values.helm.credentialsSecret }}
+            - { name: helm-credentials, mountPath: /etc/agent/helm, readOnly: true }
+            {{- end }}
+            {{- end }}
       volumes:
         - name: trust
           secret: { secretName: {{ include "oper8-agent.trustSecret" . }}, defaultMode: 0444 }
@@ -88,6 +109,14 @@ spec:
             secretName: {{ include "oper8-agent.joinSecret" . }}
             defaultMode: 0440
             optional: true   # not needed once the agent has its own credentials
+        {{- if $helm }}
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+        {{- with .Values.helm.credentialsSecret }}
+        - name: helm-credentials
+          secret: { secretName: {{ . }}, defaultMode: 0440 }
+        {{- end }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
       {{- end }}
