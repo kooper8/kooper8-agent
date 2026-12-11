@@ -8,7 +8,8 @@
 # the control plane names it with AGENT_CHART and AGENT_CHART_VERSION.
 #
 #   PUSH_IMAGE=0   do not build or push the image (IMAGE_DIGEST pins it if set)
-#   PLATFORMS      image platforms (default linux/amd64,linux/arm64)
+#   PLATFORMS      image platforms, e.g. linux/amd64 (default: the builder's own;
+#                  set it when releasing from a non-amd64 machine)
 #   PLAIN_HTTP=1   the registry speaks plain HTTP (a local registry)
 #
 # Log in first (docker login, helm registry login). Signing with cosign is
@@ -31,7 +32,9 @@ trap 'rm -rf "$work"' EXIT
 digest=${IMAGE_DIGEST:-}
 if [[ ${PUSH_IMAGE:-1} != 0 ]]; then
   echo "== image $IMAGE:$VERSION"
-  docker buildx build --platform "${PLATFORMS:-linux/amd64,linux/arm64}" -t "$IMAGE:$VERSION" \
+  platform=()
+  [[ -n ${PLATFORMS:-} ]] && platform=(--platform "$PLATFORMS")
+  docker buildx build "${platform[@]}" -t "$IMAGE:$VERSION" \
     --build-context protocol="${PROTOCOL_DIR:-../oper8-protocol}" \
     --metadata-file "$work/meta.json" --push .
   digest=$(jq -r '."containerimage.digest"' "$work/meta.json")

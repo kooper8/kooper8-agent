@@ -114,7 +114,7 @@ Revoke the cluster in the console too, so its certificate stops being accepted.
 
 ## Verify a release
 
-Every release (tag `vX.Y.Z`) publishes the image for amd64 and arm64 and the chart as an OCI artifact, whose default image is that image pinned by digest. Both are signed with cosign, keyless: the signature names this repository's release workflow and the tag that ran it.
+Every release (tag `vX.Y.Z`) publishes the image for linux/amd64 and the chart as an OCI artifact, whose default image is that image pinned by digest. Both are signed with cosign, keyless: the signature names this repository's release workflow and the tag that ran it.
 
 ```bash
 cosign verify ghcr.io/oper8-live/oper8-agent@sha256:<image digest> \

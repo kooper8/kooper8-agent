@@ -1,6 +1,6 @@
 name: release
 
-# Publishes the agent on a tag vX.Y.Z: the image (amd64 and arm64)
+# Publishes the agent on a tag vX.Y.Z: the image (linux/amd64, the runner's own)
 # to ghcr.io/<owner>/oper8-agent and the chart to
 # oci://ghcr.io/<owner>/charts/oper8-agent, with the chart's image pinned by
 # digest. Both are signed with cosign (keyless: the signature names this
@@ -31,7 +31,6 @@ jobs:
           token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
       - run: mv .oper8-protocol ../oper8-protocol
       - uses: azure/setup-helm@v4
-      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: sigstore/cosign-installer@v3
       - name: Log in to ghcr.io
