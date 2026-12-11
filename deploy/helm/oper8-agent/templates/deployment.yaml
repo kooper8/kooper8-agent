@@ -17,6 +17,12 @@ spec:
         checksum/trust: {{ printf "%s%s" .Values.backend.caBundle .Values.commandSigning.publicKeys | sha256sum }}
     spec:
       serviceAccountName: {{ .Release.Name }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . | quote }}
+        {{- end }}
+      {{- end }}
       {{- with .Values.hostAliases }}
       hostAliases: {{- toYaml . | nindent 8 }}
       {{- end }}

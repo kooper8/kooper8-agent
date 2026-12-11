@@ -16,6 +16,10 @@ RUN CGO_ENABLED=0 GOOS=linux GOWORK=off go build -trimpath \
 # Run: distroless static, non-root, no shell, no package manager.
 # Pin by digest in production and verify the signature (see README).
 FROM gcr.io/distroless/static-debian12:nonroot
+# Links the ghcr.io package to this repository (access and visibility follow it).
+LABEL org.opencontainers.image.source="https://github.com/oper8-live/oper8-agent" \
+      org.opencontainers.image.description="oper8 in-cluster agent" \
+      org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=build /out/oper8 /oper8
 USER 65532:65532
 ENTRYPOINT ["/oper8"]

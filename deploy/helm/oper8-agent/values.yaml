@@ -113,6 +113,9 @@ image:
   tag: ""        # defaults to .Chart.AppVersion
   digest: ""     # set in production: sha256:...
   pullPolicy: IfNotPresent
+  # -- Names of docker-registry Secrets in the release namespace, for a
+  # private registry (a private ghcr.io package), e.g. [ghcr-pull].
+  pullSecrets: []
 
 # What the agent collects. It always collects the built-in kinds (namespaces,
 # nodes, workloads, services, ingresses, storage, autoscalers, PDBs,
