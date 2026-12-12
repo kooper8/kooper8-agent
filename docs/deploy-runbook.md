@@ -60,7 +60,7 @@ The safeguards below hold whatever you configure:
 |---|---|
 | Kubernetes version | **1.26 or later** (the chart enforces `kubeVersion: >=1.26.0-0`) |
 | Install permissions | Enough to create **ClusterRoles and ClusterRoleBindings**: in practice cluster-admin, or a role that holds every permission the agent will be granted. Kubernetes stops you from granting permissions you do not hold yourself |
-| Node architecture | `linux/amd64` (the published image is amd64 only) |
+| Node architecture | `linux/amd64` or `linux/arm64` |
 | Resources | Requests 50m CPU and 128 MiB memory; limit 512 MiB memory (adjustable) |
 | metrics-server | **Recommended.** Without it, CPU and memory figures are missing and the agent logs `metrics.k8s.io unavailable (is metrics-server installed?)`. Everything else works |
 | Trivy Operator | Optional. Needed only if you turn on `collect.vulnerabilityReports`. Installation and the known issues with Java images: [6.10](#610-vulnerability-scanning-with-trivy-operator) |
