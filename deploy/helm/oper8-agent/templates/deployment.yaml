@@ -5,9 +5,17 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels: {{- include "oper8-agent.labels" . | nindent 4 }}
 spec:
+  {{- if .Values.ha.enabled }}
+  replicas: {{ .Values.ha.replicas }}
+  # Only the lease holder connects and acts, so replicas may overlap.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  {{- else }}
   replicas: 1          # one agent per cluster identity
   strategy:
     type: Recreate     # never two agents with the same identity at once
+  {{- end }}
   selector:
     matchLabels: {{- include "oper8-agent.selector" . | nindent 6 }}
   template:
@@ -46,6 +54,13 @@ spec:
             - { name: CRED_SECRET_NAME, value: {{ include "oper8-agent.credSecret" . | quote }} }
             - name: POD_NAMESPACE
               valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            {{- if .Values.ha.enabled }}
+            - { name: LEADER_ELECT, value: "true" }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - { name: LEASE_NAME, value: {{ include "oper8-agent.lease" . | quote }} }
+            - { name: COMMAND_JOURNAL, value: {{ include "oper8-agent.journal" . | quote }} }
+            {{- end }}
             - { name: ENABLE_WRITE, value: {{ ne .Values.write.mode "none" | quote }} }
             - { name: ENABLE_APPLY, value: {{ and .Values.write.apply (ne .Values.write.mode "none") | quote }} }
             - { name: ENABLE_DEBUG, value: {{ and .Values.write.debug.enabled (eq .Values.write.mode "direct") | quote }} }
@@ -129,6 +144,22 @@ spec:
       {{- with .Values.tolerations }}
       tolerations: {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.affinity }}
-      affinity: {{- toYaml . | nindent 8 }}
+      {{- if .Values.affinity }}
+      affinity: {{- toYaml .Values.affinity | nindent 8 }}
+      {{- else if .Values.ha.enabled }}
+      affinity:
+        podAntiAffinity:
+          {{- if eq .Values.ha.antiAffinity "hard" }}
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {{- include "oper8-agent.selector" . | nindent 18 }}
+          {{- else }}
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {{- include "oper8-agent.selector" . | nindent 20 }}
+          {{- end }}
       {{- end }}

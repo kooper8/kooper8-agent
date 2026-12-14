@@ -64,6 +64,14 @@ type Config struct {
 	CollectRBAC       bool
 	CollectExtra      []string
 
+	// With LeaderElect several replicas run and the holder of LeaseName
+	// leads; CommandJournal is the ConfigMap that carries accepted commands
+	// to the next leader. All are in PodNamespace.
+	LeaderElect    bool
+	LeaseName      string
+	PodName        string
+	CommandJournal string
+
 	MetricsInterval time.Duration
 	HealthAddr      string
 	AgentVersion    string
@@ -106,6 +114,10 @@ func Load() (*Config, error) {
 		HelmHistory:            envBool("HELM_HISTORY", false),
 		CollectRBAC:            envBool("COLLECT_RBAC", false),
 		CollectExtra:           splitList(os.Getenv("COLLECT_EXTRA")),
+		LeaderElect:            envBool("LEADER_ELECT", false),
+		LeaseName:              os.Getenv("LEASE_NAME"),
+		PodName:                os.Getenv("POD_NAME"),
+		CommandJournal:         os.Getenv("COMMAND_JOURNAL"),
 	}
 
 	// A mounted file keeps the token out of `kubectl describe`.
@@ -166,6 +178,15 @@ func Load() (*Config, error) {
 	c.MetricsInterval, err = time.ParseDuration(env("METRICS_INTERVAL", "30s"))
 	if err != nil || c.MetricsInterval < 5*time.Second {
 		return nil, fmt.Errorf("METRICS_INTERVAL must be a duration >= 5s")
+	}
+
+	if c.LeaderElect {
+		if c.PodNamespace == "" || c.PodName == "" || c.LeaseName == "" || c.CommandJournal == "" {
+			return nil, fmt.Errorf("LEADER_ELECT needs POD_NAMESPACE, POD_NAME, LEASE_NAME and COMMAND_JOURNAL")
+		}
+		if c.EnrollURL != "" && c.CredSecretName == "" {
+			return nil, fmt.Errorf("LEADER_ELECT needs CRED_SECRET_NAME: replicas share the credentials, so they cannot live in a pod's own CRED_DIR")
+		}
 	}
 
 	if !protocol.ValidClusterID(c.ClusterID) {

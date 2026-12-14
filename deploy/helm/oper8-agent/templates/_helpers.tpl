@@ -14,6 +14,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{- define "oper8-agent.credSecret" -}}{{ .Release.Name }}-credentials{{- end -}}
+{{- define "oper8-agent.lease" -}}{{ .Release.Name }}-leader{{- end -}}
+{{- define "oper8-agent.journal" -}}{{ .Release.Name }}-commands{{- end -}}
 {{- define "oper8-agent.trustSecret" -}}{{ .Release.Name }}-trust{{- end -}}
 {{- define "oper8-agent.joinSecret" -}}
 {{- default (printf "%s-join-token" .Release.Name) .Values.existingJoinTokenSecret -}}
@@ -49,6 +51,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- range concat .Values.logs.namespaces .Values.write.namespaces -}}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" .) -}}{{- fail (printf "namespace %q is not a DNS-1123 label" .) -}}{{- end -}}
+{{- end -}}
+{{- if .Values.ha.enabled -}}
+{{- if lt (int .Values.ha.replicas) 2 -}}{{- fail "ha.enabled needs ha.replicas >= 2" -}}{{- end -}}
+{{- if not (has .Values.ha.antiAffinity (list "soft" "hard")) -}}{{- fail "ha.antiAffinity must be soft or hard" -}}{{- end -}}
 {{- end -}}
 {{- if gt (len .Values.logs.redactPatterns) 64 -}}{{- fail "logs.redactPatterns: at most 64" -}}{{- end -}}
 {{- if gt (len .Values.collect.extraResources) 32 -}}{{- fail "collect.extraResources: at most 32" -}}{{- end -}}

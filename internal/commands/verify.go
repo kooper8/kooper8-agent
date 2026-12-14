@@ -121,6 +121,18 @@ func (v *Verifier) Verify(sc protocol.SignedCommand) (*protocol.CommandPayload, 
 	return &p, nil
 }
 
+// Seed adds nonces another replica already accepted (from the command
+// journal), so a new leader refuses them as replays.
+func (v *Verifier) Seed(nonces map[string]time.Time) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for n, until := range nonces {
+		if until.After(v.nonceExpiresAt[n]) {
+			v.nonceExpiresAt[n] = until
+		}
+	}
+}
+
 // KeyIDs returns the protocol.KeyID of each key, in order.
 func KeyIDs(keys []ed25519.PublicKey) []string {
 	ids := make([]string, len(keys))

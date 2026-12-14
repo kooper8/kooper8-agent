@@ -39,6 +39,18 @@ func (o *Outbox) Put(ctx context.Context, msg *pb.AgentFrame) error {
 	}
 }
 
+// Drain discards queued frames: a replica that just became leader sends a
+// full snapshot, so deltas queued while it followed are stale.
+func (o *Outbox) Drain() {
+	for {
+		select {
+		case <-o.ch:
+		default:
+			return
+		}
+	}
+}
+
 func (o *Outbox) C() <-chan *pb.AgentFrame { return o.ch }
 
 func (o *Outbox) Dropped() uint64 { return o.dropped.Load() }

@@ -394,6 +394,17 @@ kubectl api-resources --api-group=argoproj.io -o wide   # NAME column = resource
 | `logLevel` | string | `info` | **Accepted but not used yet.** The agent always logs at info level, as JSON to stdout |
 | `resources` | object | requests `cpu: 50m, memory: 128Mi`; limits `memory: 512Mi` | Standard container resources. Memory grows with the number of objects collected; for clusters with many thousands of pods, raise the limit and watch for `OOMKilled` |
 
+#### High availability (`ha.*`)
+
+| Value | Type | Default | Description |
+|---|---|---|---|
+| `ha.enabled` | bool | `false` | Run several replicas with one leader. The replicas elect a leader with a Lease (`<release>-leader`); only the leader connects to oper8, renews the certificate and runs commands. The others keep their caches synced and take over within about 15 s if the leader goes away (at once if it stops cleanly). Each command the leader accepts is recorded in the ConfigMap `<release>-commands` before it runs (no record, no command), so the next leader never runs it again and knows which commands were cut off mid-way |
+| `ha.replicas` | int | `2` | At least 2 |
+| `ha.podDisruptionBudget` | bool | `true` | Keeps one replica up through node drains |
+| `ha.antiAffinity` | string | `soft` | `soft` prefers, `hard` requires, one replica per node. Ignored when `affinity` is set |
+
+Switching `ha.enabled` on or off rolls the Deployment: for a short time the old pod and the new leader both run and the backend keeps whichever connected last. Do it outside a change window.
+
 ### 5.9 Networking
 
 | Value | Type | Default | Description |
@@ -667,6 +678,7 @@ All permissions are granted to the ServiceAccount `<release>` in the release nam
 | `write.mode=direct` | ClusterRole `<release>-write` + ClusterRoleBinding, or a RoleBinding per `write.namespaces` entry | `get`/`patch` deployments, statefulsets, cronjobs; `list` replicasets; `get`/`delete` pods. Cluster-wide only: `get`/`patch` nodes, `list` pods, `create` pods/eviction, `list` poddisruptionbudgets |
 | `write.mode=direct` + `write.apply` | ClusterRole `<release>-apply` + binding(s) | `get`/`create`/`patch`/`delete` on deployments, statefulsets, daemonsets, jobs, cronjobs, services, configmaps, HPAs, PDBs |
 | `write.mode=direct` + `write.debug.enabled` | ClusterRole `<release>-debug` + binding(s) | `get` pods; `update` pods/ephemeralcontainers; `create`/`get` pods/attach; `get`/`list`/`create`/`delete` roles and rolebindings |
+| `ha.enabled` | Role `<release>-ha` + RoleBinding, in the release namespace | `get`/`update` on exactly the Lease `<release>-leader` and the ConfigMap `<release>-commands`, which the chart creates |
 | `write.mode=impersonate` | ClusterRole `<release>-impersonate` + ClusterRoleBinding | `impersonate` on exactly the listed users and groups. **No direct write permissions**: the impersonated person's RBAC applies |
 
 **Never granted, whatever the values:** `pods/exec`, `pods/portforward`, write access to Secrets, RBAC changes (except the temporary debug grants), webhooks, CRDs, Namespaces.
@@ -768,7 +780,7 @@ kubectl -n oper8 scale deploy/oper8 --replicas=0     # pause
 kubectl -n oper8 scale deploy/oper8 --replicas=1     # resume
 ```
 
-The next `helm upgrade` sets replicas back to 1. If you pause for longer than the certificate lifetime, re-enroll on resume (8.5).
+The next `helm upgrade` sets replicas back to 1 (or `ha.replicas`). If you pause for longer than the certificate lifetime, re-enroll on resume (8.5).
 
 ### 8.8 Uninstalling
 

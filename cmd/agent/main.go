@@ -24,6 +24,7 @@ import (
 	"github.com/oper8-live/oper8-agent/internal/commands"
 	"github.com/oper8-live/oper8-agent/internal/config"
 	"github.com/oper8-live/oper8-agent/internal/enroll"
+	"github.com/oper8-live/oper8-agent/internal/ha"
 	"github.com/oper8-live/oper8-agent/internal/transport"
 	"github.com/oper8-live/oper8-protocol/protocol"
 	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
@@ -129,13 +130,16 @@ func run(log *slog.Logger) error {
 			"chartHosts", cfg.HelmChartHosts, "privateRepos", len(creds))
 	}
 
+	// Enrollment and renewal run only where the backend connection does (the
+	// leader, with several replicas): two renewers would race on one Secret.
 	var clientCert func() (*tls.Certificate, error)
+	var mgr *enroll.Manager
 	if cfg.EnrollURL != "" {
 		var store enroll.Store = enroll.DirStore{Dir: cfg.CredDir}
 		if cfg.CredSecretName != "" {
 			store = &enroll.SecretStore{Client: kube, Namespace: cfg.PodNamespace, Name: cfg.CredSecretName}
 		}
-		mgr := &enroll.Manager{
+		mgr = &enroll.Manager{
 			ClusterID: cfg.ClusterID,
 			URL:       cfg.EnrollURL,
 			JoinToken: cfg.JoinToken,
@@ -143,10 +147,6 @@ func run(log *slog.Logger) error {
 			Store:     store,
 			Log:       log.With("component", "enroll"),
 		}
-		if err := mgr.Init(ctx); err != nil {
-			return fmt.Errorf("enrollment: %w", err)
-		}
-		go mgr.Run(ctx)
 		clientCert = mgr.Certificate
 	}
 
@@ -199,8 +199,44 @@ func run(log *slog.Logger) error {
 		OnCommand: exec.Handle,
 		Log:       log.With("component", "transport"),
 	}
-	log.Info("agent started", "tiers", policy.Tiers(), "impersonate", cfg.ImpersonateActors)
-	return client.Run(ctx)
+	connect := func(ctx context.Context) error {
+		if mgr != nil {
+			if err := mgr.Init(ctx); err != nil {
+				return fmt.Errorf("enrollment: %w", err)
+			}
+			go mgr.Run(ctx)
+		}
+		return client.Run(ctx)
+	}
+	log.Info("agent started", "tiers", policy.Tiers(), "impersonate", cfg.ImpersonateActors, "leaderElect", cfg.LeaderElect)
+	if !cfg.LeaderElect {
+		return connect(ctx)
+	}
+
+	// Followers keep their informers synced and wait; only the leader
+	// connects, enrolls and runs commands.
+	journal := &commands.ConfigMapJournal{Client: kube, Namespace: cfg.PodNamespace, Name: cfg.CommandJournal}
+	elector := &ha.Elector{
+		Client:    kube,
+		Namespace: cfg.PodNamespace,
+		LeaseName: cfg.LeaseName,
+		Identity:  cfg.PodName,
+		Log:       log.With("component", "ha"),
+	}
+	exec.Leader = elector.IsLeader
+	exec.Journal = journal
+	return elector.Run(ctx, func(ctx context.Context) error {
+		nonces, interrupted, err := journal.Takeover(ctx)
+		if err != nil {
+			return fmt.Errorf("load command journal: %w", err)
+		}
+		exec.Verifier.Seed(nonces)
+		for _, c := range interrupted {
+			log.Warn("command interrupted by a leader change; it will not run again", "cmd", c.ID)
+		}
+		outbox.Drain()
+		return connect(ctx)
+	})
 }
 
 // kubeConfig uses the in-cluster ServiceAccount, else $KUBECONFIG.
