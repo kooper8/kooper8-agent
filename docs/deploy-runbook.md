@@ -394,6 +394,25 @@ kubectl api-resources --api-group=argoproj.io -o wide   # NAME column = resource
 | `logLevel` | string | `info` | **Accepted but not used yet.** The agent always logs at info level, as JSON to stdout |
 | `resources` | object | requests `cpu: 50m, memory: 128Mi`; limits `memory: 512Mi` | Standard container resources. Memory grows with the number of objects collected; for clusters with many thousands of pods, raise the limit and watch for `OOMKilled` |
 
+#### Metrics (`metrics.*`)
+
+| Value | Type | Default | Description |
+|---|---|---|---|
+| `metrics.enabled` | bool | `false` | Serve Prometheus metrics on `:<port>/metrics` and annotate the pod for scraping (`prometheus.io/scrape`). The NetworkPolicy then admits ingress on that port only |
+| `metrics.port` | int | `9090` | |
+| `metrics.scrapeFrom` | list | `[]` | NetworkPolicy peers allowed to scrape, e.g. `[{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}}]`. Empty: any pod, metrics port only |
+
+What is exported (counts and action names only, never cluster data):
+
+| Metric | Meaning |
+|---|---|
+| `oper8_agent_backend_connected` | 1 while connected to oper8 |
+| `oper8_agent_backend_connects_total`, `oper8_agent_backend_connection_errors_total` | Connections made, and lost or failed: reconnects |
+| `oper8_agent_outbox_frames`, `oper8_agent_last_frame_sent_timestamp_seconds` | Stream lag: frames waiting, and when the last one was delivered |
+| `oper8_agent_outbox_dropped_total` | State frames dropped on a full outbox (the next snapshot repairs them; command results are never dropped) |
+| `oper8_agent_commands_total{action,result}` | Commands by result: `executed`, `failed`, `rejected` (signature, replay, expiry, not the leader; action `unknown` since an unverified payload is not trusted) and `denied` (this agent's policy) |
+| `go_*`, `process_*` | Memory, CPU, goroutines |
+
 ### 5.9 Networking
 
 | Value | Type | Default | Description |

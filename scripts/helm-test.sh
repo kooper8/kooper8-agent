@@ -133,6 +133,14 @@ grep -Eq 'name: t-(helm|apply|write)$' "$WORK/out.yaml" && { echo "FAIL: imperso
 ok "helm namespaces from writes" --set write.mode=impersonate --set 'write.impersonate.users={alice@example.com}' --set helm.enabled=true --set 'write.namespaces={web}'
 grep -q 'HELM_NAMESPACES, value: "web"' "$WORK/out.yaml" || { echo "FAIL: HELM_NAMESPACES did not default to write.namespaces" >&2; exit 1; }
 
+# Metrics: off by default and no ingress; on, only the metrics port, from
+# the given peers.
+grep -q 'METRICS_ADDR' "$WORK/out.yaml" && { echo "FAIL: metrics on by default" >&2; exit 1; }
+ok "metrics" --set metrics.enabled=true --set 'metrics.scrapeFrom[0].namespaceSelector.matchLabels.name=monitoring'
+grep -q 'METRICS_ADDR, value: ":9090"' "$WORK/out.yaml" || { echo "FAIL: metrics.enabled did not set METRICS_ADDR" >&2; exit 1; }
+NP=$(awk '/^kind: NetworkPolicy$/{n=1} n&&/^---/{exit} n' "$WORK/out.yaml")
+grep -q 'port: 9090' <<<"$NP" && grep -q 'name: monitoring' <<<"$NP" || { echo "FAIL: metrics ingress not limited to the port and peers" >&2; exit 1; }
+
 refused "bad cluster id" "clusterId is required" --set clusterId=Not_Valid
 refused "plain ws backend" "must start with wss://" --set backend.url=ws://gw.example.com/agent
 refused "http enrollment" "must start with https://" --set backend.enrollUrl=http://gw.example.com

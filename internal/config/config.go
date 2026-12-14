@@ -66,7 +66,9 @@ type Config struct {
 
 	MetricsInterval time.Duration
 	HealthAddr      string
-	AgentVersion    string
+	// MetricsAddr serves Prometheus metrics at /metrics; empty: off.
+	MetricsAddr  string
+	AgentVersion string
 }
 
 func Load() (*Config, error) {
@@ -94,6 +96,7 @@ func Load() (*Config, error) {
 		LogNamespaces:          splitList(os.Getenv("LOG_NAMESPACES")),
 		LogRedactPatterns:      lines(os.Getenv("LOG_REDACT_PATTERNS")),
 		HealthAddr:             env("HEALTH_ADDR", ":8081"),
+		MetricsAddr:            os.Getenv("METRICS_ADDR"),
 		AgentVersion:           env("AGENT_VERSION", "dev"),
 		EnrollURL:              os.Getenv("ENROLL_URL"),
 		CredSecretName:         os.Getenv("CRED_SECRET_NAME"),

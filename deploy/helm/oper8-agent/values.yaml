@@ -178,6 +178,16 @@ proxy:
 # -- Extra /etc/hosts entries (e.g. to reach a dev control plane).
 hostAliases: []
 
+# -- Prometheus metrics on :9090/metrics (connection, reconnects, stream
+# lag, commands by result, policy denials, Go and process figures). Off by
+# default. Counts and action names only, never cluster data.
+metrics:
+  enabled: false
+  port: 9090
+  # -- Who may scrape, as NetworkPolicy peers (e.g. a namespaceSelector for
+  # your monitoring namespace). Empty: any pod, on the metrics port only.
+  scrapeFrom: []
+
 networkPolicy:
   enabled: true
   # -- Egress TCP ports: API server (443/6443) and backend (443/8443/8444).
