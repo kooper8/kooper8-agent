@@ -1,17 +1,7 @@
-// Package enroll bootstraps and rotates the agent's mTLS identity.
-//
-//  1. On first start the agent generates an ECDSA P-256 key IN THE CLUSTER,
-//     sends only a CSR plus a one-time join token, and receives a short-lived
-//     client certificate. The private key never leaves the cluster.
-//  2. It persists key+cert (Kubernetes Secret, or a directory in dev) so a
-//     restart does not need a new token.
-//  3. At 2/3 of the certificate lifetime it generates a NEW key and renews
-//     over mTLS with the current certificate. A revoked cluster is refused at
-//     renewal and locks itself out within one certificate lifetime.
-//
-// The CA bundle returned by the server is ignored on purpose: the agent keeps
-// trusting only the CA it was installed with, so a compromised enrollment
-// endpoint cannot swap the trust root.
+// Package enroll obtains and rotates the agent's mTLS certificate. The key is
+// generated in the cluster and never leaves it; the certificate is renewed
+// with a fresh key at 2/3 of its lifetime. Any CA the server returns is
+// ignored, so a compromised enrollment endpoint cannot replace the trust root.
 package enroll
 
 import (
@@ -41,17 +31,17 @@ import (
 
 var ErrNoCredentials = errors.New("no stored credentials")
 
-// Store persists the agent's key and certificate between restarts.
 type Store interface {
-	Load(ctx context.Context) (certPEM, keyPEM []byte, err error) // ErrNoCredentials if empty
+	// Load returns ErrNoCredentials when nothing is stored.
+	Load(ctx context.Context) (certPEM, keyPEM []byte, err error)
 	Save(ctx context.Context, certPEM, keyPEM []byte) error
 }
 
 type Manager struct {
 	ClusterID string
-	URL       string // https://host:port of the enrollment endpoint
+	URL       string
 	JoinToken string
-	CAFile    string // pinned trust root for the enrollment endpoint
+	CAFile    string
 	Store     Store
 	Log       *slog.Logger
 	Now       func() time.Time
@@ -61,7 +51,7 @@ type Manager struct {
 	leaf *x509.Certificate
 }
 
-// Init makes sure a usable certificate exists: stored, or freshly enrolled.
+// Init loads a valid stored certificate, or enrolls with the join token.
 func (m *Manager) Init(ctx context.Context) error {
 	if m.Now == nil {
 		m.Now = time.Now
@@ -88,7 +78,6 @@ func (m *Manager) Init(ctx context.Context) error {
 	return m.request(ctx, protocol.EnrollPath, m.JoinToken, nil)
 }
 
-// Certificate is plugged into tls.Config.GetClientCertificate.
 func (m *Manager) Certificate() (*tls.Certificate, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -98,7 +87,6 @@ func (m *Manager) Certificate() (*tls.Certificate, error) {
 	return m.cert, nil
 }
 
-// Run renews the certificate until ctx is cancelled.
 func (m *Manager) Run(ctx context.Context) {
 	backoff := 30 * time.Second
 	for {
@@ -186,16 +174,14 @@ func (m *Manager) request(ctx context.Context, path, token string, clientCert *t
 		return fmt.Errorf("issued certificate rejected: %w", err)
 	}
 	if err := m.Store.Save(ctx, certPEM, keyPEM); err != nil {
-		// Keep running with the in-memory cert; we only lose it on restart.
 		m.Log.Error("could not persist agent credentials", "err", err)
 	}
 	m.Log.Info("agent certificate issued", "via", path, "notAfter", m.leaf.NotAfter.UTC())
 	return nil
 }
 
-// set validates and installs a key pair. The certificate must be for this
-// cluster and must chain to the pinned CA, so a misbehaving server cannot
-// hand us an identity we would then present elsewhere.
+// set installs a key pair only if its certificate names this cluster and
+// chains to the pinned CA.
 func (m *Manager) set(certPEM, keyPEM []byte) error {
 	pair, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
@@ -212,7 +198,6 @@ func (m *Manager) set(certPEM, keyPEM []byte) error {
 	if err != nil {
 		return err
 	}
-	// Expired stored certs fail here too; Init then falls back to enrolling.
 	if _, err := leaf.Verify(x509.VerifyOptions{Roots: pool, CurrentTime: m.Now(), KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
 		return fmt.Errorf("certificate does not verify against pinned CA: %w", err)
 	}

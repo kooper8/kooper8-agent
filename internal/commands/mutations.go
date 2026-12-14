@@ -20,33 +20,22 @@ import (
 	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
-// The revision annotation the Deployment controller keeps on a Deployment
-// and its ReplicaSets.
 const revisionAnnotation = "deployment.kubernetes.io/revision"
 
-// mutation is a write action: one change to one object of kind.
-//
-// A plain command just applies it. A Change Contract command (one that sets
-// dryRun, resourceVersion or plan) reads the target first, checks the
-// resourceVersion precondition, applies the change (or has the API server
-// evaluate it, for a dry run) and answers with the target before and after,
-// summarized as the agent collects it.
+// mutation is one change to one object. A contract command (dryRun,
+// resourceVersion or plan) also answers with the object before and after.
 type mutation struct {
 	kind          string
 	clusterScoped bool
 	get           func(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPayload) (metav1.Object, error)
-	// apply returns the target after the change (nil when it is deleted)
-	// and a message for people.
+	// apply returns the object after the change, nil if deleted.
 	apply func(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPayload, e *Executor, o mutateOpts) (metav1.Object, string, error)
 }
 
-// mutateOpts carry a contract command's dry run and precondition into the
-// API call, so the API server enforces them, not just the agent's read.
+// mutateOpts passes the dry run and precondition to the API server, which enforces them.
 type mutateOpts struct {
 	dryRun []string
 	rv     string
-	// result, for a contract command, takes what an action reports beyond
-	// the target before and after (drain_node's report).
 	result *protocol.MutationResult
 }
 
@@ -61,9 +50,8 @@ func (o mutateOpts) would(done, planned string) string {
 	return done
 }
 
-// mergePatch is a strategic merge patch of body. With a precondition it
-// carries metadata.resourceVersion, which makes the API server refuse the
-// patch (409 Conflict) if the object changed since.
+// mergePatch adds metadata.resourceVersion when there is a precondition, so a
+// changed object makes the API server answer 409 Conflict.
 func (o mutateOpts) mergePatch(body map[string]any) []byte {
 	if o.rv != "" {
 		body["metadata"] = map[string]any{"resourceVersion": o.rv}
@@ -107,8 +95,6 @@ func (m mutation) run(ctx context.Context, c kubernetes.Interface, p *protocol.C
 	}
 	after, msg, err := m.apply(ctx, c, p, e, o)
 	if err != nil {
-		// The API server's own check: the object changed between the read
-		// above and the write.
 		if p.ResourceVersion != "" && (apierrors.IsConflict(err) || isFailedTest(err)) {
 			return "", m.stale(p, "")
 		}
@@ -136,14 +122,12 @@ func (m mutation) stale(p *protocol.CommandPayload, now string) error {
 	return errors.New(msg + ")")
 }
 
-// isFailedTest: a JSON patch whose "test" operation (rollout_undo's
-// precondition) failed. The API server reports it as an invalid request.
+// isFailedTest reports a failed JSON-patch "test" op (rollout_undo's precondition).
 func isFailedTest(err error) bool {
 	return (apierrors.IsInvalid(err) || apierrors.IsBadRequest(err)) &&
 		strings.Contains(err.Error(), "test")
 }
 
-// summarize is obj as the agent collects it; JSON null for no object.
 func summarize(kind string, obj metav1.Object) (json.RawMessage, error) {
 	if obj == nil || reflect.ValueOf(obj).IsNil() {
 		return json.RawMessage("null"), nil
@@ -154,8 +138,6 @@ func summarize(kind string, obj metav1.Object) (json.RawMessage, error) {
 	}
 	return json.Marshal(s)
 }
-
-// ---- targets ----
 
 func getDeployment(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPayload) (metav1.Object, error) {
 	return c.AppsV1().Deployments(p.Namespace).Get(ctx, p.Name, metav1.GetOptions{})
@@ -177,13 +159,10 @@ func getNode(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPay
 	return c.CoreV1().Nodes().Get(ctx, p.Name, metav1.GetOptions{})
 }
 
-// ---- actions ----
-
 func restartDeployment(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPayload, _ *Executor, o mutateOpts) (metav1.Object, string, error) {
 	if len(p.Params) > 0 {
 		return nil, "", errors.New("restart_deployment takes no params")
 	}
-	// Same mechanism as `kubectl rollout restart`.
 	ts := time.Now().UTC().Format(time.RFC3339)
 	patch := o.mergePatch(map[string]any{"spec": map[string]any{"template": map[string]any{"metadata": map[string]any{
 		"annotations": map[string]any{"kubectl.kubernetes.io/restartedAt": ts},
@@ -214,8 +193,6 @@ func scaleDeployment(ctx context.Context, c kubernetes.Interface, p *protocol.Co
 	if err != nil {
 		return nil, "", err
 	}
-	// A patch needs only the `patch deployments` verb restart already uses.
-	// Note: if an HPA manages this deployment it will override the value.
 	patch := o.mergePatch(map[string]any{"spec": map[string]any{"replicas": n}})
 	d, err := c.AppsV1().Deployments(p.Namespace).Patch(ctx, p.Name, types.StrategicMergePatchType, patch, o.patch())
 	if err != nil {
@@ -279,10 +256,7 @@ func setUnschedulable(v bool) func(context.Context, kubernetes.Interface, *proto
 	}
 }
 
-// rolloutUndo is `kubectl rollout undo`: the Deployment's pod template goes
-// back to the one of an earlier revision (params.toRevision, default the one
-// before the current), which the Deployment controller rolls out as a new
-// revision.
+// rolloutUndo is `kubectl rollout undo`, to params.toRevision or the previous revision.
 func rolloutUndo(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPayload, _ *Executor, o mutateOpts) (metav1.Object, string, error) {
 	var to int64
 	for k, v := range p.Params {

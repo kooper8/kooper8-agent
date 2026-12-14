@@ -12,21 +12,14 @@ import (
 	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
 )
 
-// Sanitization policy: we ship an explicit allowlist of fields, never the raw
-// object. This is the second layer; prune.go is the first, and runs before
-// objects enter the cache. Raw objects leak secrets in ways people forget about:
-//   - container env values and args (--password=..., DATABASE_URL=...)
-//   - the kubectl.kubernetes.io/last-applied-configuration annotation, which
-//     contains the full manifest including env values
-//   - managedFields, volumes with inline credentials, etc.
-// Adding a field here is a security decision. Review it like one.
+// The wire shapes are an explicit field allowlist, the second sanitization
+// layer after prune.go. Adding a field decides what leaves the cluster.
 
 var allowedAnnotations = map[string]bool{
 	"deployment.kubernetes.io/revision":           true,
 	"kubectl.kubernetes.io/restartedAt":           true,
 	"storageclass.kubernetes.io/is-default-class": true,
-	// Who manages the object: a Helm release, an Argo CD application.
-	// Names only; plans warn that a change will be reverted by them.
+	// Managers' names, so plans can warn a change will be reverted.
 	"meta.helm.sh/release-name":      true,
 	"meta.helm.sh/release-namespace": true,
 	"argocd.argoproj.io/tracking-id": true,
@@ -46,9 +39,7 @@ type ObjectMeta struct {
 	LastWriter      *Writer           `json:"lastWriter,omitempty"`
 }
 
-// Writer is the field manager that last wrote an object's spec or metadata:
-// kubectl-edit, helm, argocd-controller, oper8. Status writes by
-// controllers are not counted.
+// Writer is the field manager that last wrote an object's spec or metadata.
 type Writer struct {
 	Manager   string    `json:"manager"`
 	Operation string    `json:"operation"` // Apply or Update
@@ -66,17 +57,12 @@ type Container struct {
 	LastExitCode          int32  `json:"lastExitCode,omitempty"`
 	CPURequestMilli       int64  `json:"cpuRequestMilli,omitempty"`
 	MemoryLimitBytes      int64  `json:"memoryLimitBytes,omitempty"`
-	// For rightsizing. Resources reports that these two are known (agents
-	// before them leave both absent, which is not the same as unset).
-	CPULimitMilli      int64 `json:"cpuLimitMilli,omitempty"`
-	MemoryRequestBytes int64 `json:"memoryRequestBytes,omitempty"`
-	Resources          bool  `json:"resources,omitempty"`
-	// ImageDigest is the digest the container runs (sha256:...), from its
-	// status; empty until the kubelet reports it.
-	ImageDigest string `json:"imageDigest,omitempty"`
-	// ImageLocal: the image has no registry digest (docker://sha256:...,
-	// a bare sha256:...): it was built or loaded on the node rather than
-	// pulled, so a scanner that pulls images cannot scan it.
+	// Resources tells unset limits from agents too old to report them.
+	CPULimitMilli      int64  `json:"cpuLimitMilli,omitempty"`
+	MemoryRequestBytes int64  `json:"memoryRequestBytes,omitempty"`
+	Resources          bool   `json:"resources,omitempty"`
+	ImageDigest        string `json:"imageDigest,omitempty"`
+	// ImageLocal: built or loaded on the node, so a pulling scanner cannot scan it.
 	ImageLocal bool `json:"imageLocal,omitempty"`
 }
 
@@ -114,10 +100,8 @@ type Node struct {
 	Conditions     map[string]string `json:"conditions,omitempty"`
 }
 
-// Event is the sanitized event; its JSON shape is part of the wire protocol.
 type Event = protocol.Event
 
-// referable is any sanitized object: they all embed ObjectMeta.
 type referable interface{ ref() *pb.ObjectRef }
 
 func (m ObjectMeta) ref() *pb.ObjectRef {
@@ -268,14 +252,11 @@ func SanitizeEvent(e *corev1.Event) Event {
 	}
 }
 
-// imageLocal: imageID names no registry (no repo@digest), as the runtime
-// reports an image it never pulled.
+// imageLocal reports an imageID with no registry repo@digest.
 func imageLocal(id string) bool {
 	return id != "" && !strings.Contains(id, "@")
 }
 
-// imageDigest is the sha256 digest of a container status's imageID
-// (docker.io/library/nginx@sha256:..., or a bare sha256:...).
 func imageDigest(id string) string {
 	if i := strings.LastIndex(id, "@"); i >= 0 {
 		id = id[i+1:]

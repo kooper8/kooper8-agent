@@ -23,23 +23,9 @@ import (
 	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
-// drain_node is `kubectl drain` with the decisions made visible: it cordons
-// the node, then evicts its pods through the Eviction API, so the API
-// server enforces every PodDisruptionBudget. It never deletes a pod
-// directly, so it cannot bypass a budget.
-//
-// The dry run is a simulation: the pods it would evict (and the digest of
-// that set), the pods it leaves (DaemonSet, static, finished, terminating),
-// the budgets over the evicted pods and whether they would block or slow
-// it, and a dry-run eviction of each pod (which checks RBAC and budgets at
-// the API server). Like kubectl, it refuses outright when a pod has no
-// controller (it would not come back) or uses emptyDir (its data would be
-// lost) unless deleteEmptyDirData=true.
-//
-// Execution checks the pods still match the digest the plan approved,
-// cordons, and evicts exactly those pods (by UID), retrying the ones a
-// budget holds up for a while; what is left is reported as pending and the
-// plan's post-condition decides.
+// drainNode is `kubectl drain` through the Eviction API only, so every
+// PodDisruptionBudget is enforced. Execution evicts exactly the pods (by UID)
+// whose digest the plan approved.
 
 const (
 	mirrorAnnotation = "kubernetes.io/config.mirror"
@@ -48,7 +34,6 @@ const (
 	maxRefusalsShown = 10
 )
 
-// for tests: how long execution keeps retrying held-up evictions.
 var drainWindow = drainBudget
 
 type drainCandidate struct {
@@ -75,7 +60,6 @@ func drainDigest(pods []drainCandidate) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// planDrain decides what a drain of node does with each of its pods.
 func planDrain(ctx context.Context, c kubernetes.Interface, node string, deleteEmptyDir bool) (*protocol.DrainReport, []drainCandidate, error) {
 	list, err := c.CoreV1().Pods("").List(ctx, metav1.ListOptions{
 		FieldSelector: fields.OneTermEqualSelector("spec.nodeName", node).String(),
@@ -139,7 +123,6 @@ func usesEmptyDir(p *corev1.Pod) bool {
 	return false
 }
 
-// budgetsOver finds the disruption budgets that cover the pods to evict.
 func budgetsOver(ctx context.Context, c kubernetes.Interface, evict []drainCandidate) ([]protocol.DrainPDB, error) {
 	byNS := map[string][]drainCandidate{}
 	for _, e := range evict {
@@ -175,7 +158,6 @@ func budgetsOver(ctx context.Context, c kubernetes.Interface, evict []drainCandi
 	return out, nil
 }
 
-// evict asks the API server to evict one pod (the instance with its UID).
 func evict(ctx context.Context, c kubernetes.Interface, p *corev1.Pod, dryRun []string) error {
 	uid := p.UID
 	return c.PolicyV1().Evictions(p.Namespace).Evict(ctx, &policyv1.Eviction{
@@ -184,8 +166,7 @@ func evict(ctx context.Context, c kubernetes.Interface, p *corev1.Pod, dryRun []
 	})
 }
 
-// gone: the pod (that instance) no longer exists, which is what an
-// eviction is for.
+// gone reports that this pod instance no longer exists.
 func gone(err error) bool {
 	return apierrors.IsNotFound(err) || apierrors.IsConflict(err)
 }
@@ -226,7 +207,6 @@ func drainNode(ctx context.Context, c kubernetes.Interface, p *protocol.CommandP
 	}
 
 	if len(o.dryRun) > 0 {
-		// The API server's view: RBAC on pods/eviction and every budget.
 		held := 0
 		for i := range pods {
 			err := evict(ctx, c, &pods[i].pod, o.dryRun)
@@ -246,7 +226,6 @@ func drainNode(ctx context.Context, c kubernetes.Interface, p *protocol.CommandP
 		return node, msg, nil
 	}
 
-	// Evict the approved pods, retrying the ones a budget holds up.
 	deadline := time.Now().Add(drainWindow)
 	if d, ok := ctx.Deadline(); ok && time.Until(d)-5*time.Second < drainWindow {
 		deadline = d.Add(-5 * time.Second)

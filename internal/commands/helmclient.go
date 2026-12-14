@@ -19,25 +19,18 @@ import (
 	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
-// helmEnv is what a Helm action runs with, all as one person: Helm's own
-// configuration (release storage in the release's namespace, the kube
-// client), and the clients the agent's checks use.
+// helmEnv is everything a Helm action uses, all acting as one person.
 type helmEnv struct {
 	cfg    *action.Configuration
 	dyn    dynamic.Interface
 	mapper meta.RESTMapper
-	// caps are the cluster's version and API versions, for rendering the
-	// chart without the API server (a chart's own CRDs are not installed
-	// at preflight).
+	// caps lets charts render without the API server.
 	caps func() (*chartutil.KubeVersion, chartutil.VersionSet, error)
 }
 
-// HelmFactory builds the Helm environment for a command: as actor (nil:
-// the agent itself), with release storage in namespace.
+// HelmFactory builds a Helm environment acting as actor (nil: the agent).
 type HelmFactory func(actor *protocol.Actor, namespace string) (*helmEnv, error)
 
-// NewHelmFactory builds Helm environments from the agent's in-cluster
-// config, impersonating the actor.
 func NewHelmFactory(base *rest.Config, log *slog.Logger) HelmFactory {
 	return func(actor *protocol.Actor, namespace string) (*helmEnv, error) {
 		cfg := rest.CopyConfig(base)
@@ -77,9 +70,7 @@ func NewHelmFactory(base *rest.Config, log *slog.Logger) HelmFactory {
 	}
 }
 
-// restGetter is a genericclioptions.RESTClientGetter over one rest.Config
-// (Helm's kube client is built from one), with discovery cached for the
-// command's lifetime.
+// restGetter adapts one rest.Config to Helm, caching discovery per command.
 type restGetter struct {
 	cfg       *rest.Config
 	namespace string
@@ -113,8 +104,7 @@ func (g *restGetter) ToRESTMapper() (meta.RESTMapper, error) {
 	return restmapper.NewShortcutExpander(restmapper.NewDeferredDiscoveryRESTMapper(dc), dc, nil), nil
 }
 
-// ToRawKubeConfigLoader gives Helm the namespace; the config itself is
-// g.cfg (there is no kubeconfig file in the cluster).
+// ToRawKubeConfigLoader only supplies the namespace; there is no kubeconfig in-cluster.
 func (g *restGetter) ToRawKubeConfigLoader() clientcmd.ClientConfig {
 	return &nsConfig{getter: g}
 }

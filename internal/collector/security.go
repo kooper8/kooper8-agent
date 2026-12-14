@@ -6,10 +6,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
-// PodSecurity is what Pod Security Standards look at, reduced to facts:
-// no env, args, volumes' sources other than host paths, SELinux options or
-// Windows credential specs leave the cluster. Container lists name every
-// container (init and ephemeral included) for which the fact holds.
+// PodSecurity reduces a pod to Pod Security Standards facts; each list names
+// the containers (init and ephemeral included) for which it holds.
 type PodSecurity struct {
 	ServiceAccount string `json:"serviceAccount,omitempty"`
 	// AutomountToken: the pod gets a ServiceAccount token (the default).
@@ -39,7 +37,6 @@ type PodSecurity struct {
 	UnmaskedProc []string `json:"unmaskedProc,omitempty"`
 }
 
-// pruneSecurityContext keeps the fields Pod Security Standards check.
 func pruneSecurityContext(s *corev1.SecurityContext) *corev1.SecurityContext {
 	if s == nil {
 		return nil
@@ -68,9 +65,7 @@ func prunePodSecurityContext(s *corev1.PodSecurityContext) *corev1.PodSecurityCo
 	return out
 }
 
-// pruneSecurityContainers keeps a container's name, image, host ports and
-// security context: for init and ephemeral containers, whose resources
-// the summaries do not show.
+// pruneSecurityContainers keeps name, image, host ports and security context.
 func pruneSecurityContainers(in []corev1.Container) []corev1.Container {
 	if len(in) == 0 {
 		return nil
@@ -99,7 +94,6 @@ func pruneEphemeral(in []corev1.EphemeralContainer) []corev1.EphemeralContainer 
 	return out
 }
 
-// pruneHostPathVolumes keeps host path volumes only, by path.
 func pruneHostPathVolumes(in []corev1.Volume) []corev1.Volume {
 	var out []corev1.Volume
 	for _, v := range in {

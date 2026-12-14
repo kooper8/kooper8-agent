@@ -7,14 +7,8 @@ import (
 	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
 )
 
-// Outbox is a bounded queue between the collector and the websocket.
-// When the backend is slow or unreachable we drop messages instead of
-// blocking informer callbacks (blocking them stalls the agent and grows
-// memory without limit). A full snapshot is re-sent on every reconnect,
-// so dropped deltas are repaired.
-//
-// It holds frames, not bytes: the encoding (v1 JSON or v2 protobuf) is
-// negotiated per connection and applied when a frame is written.
+// Outbox is a bounded frame queue. It drops rather than blocks informer
+// callbacks; the snapshot sent on reconnect repairs dropped deltas.
 type Outbox struct {
 	ch      chan *pb.AgentFrame
 	dropped atomic.Uint64
@@ -24,7 +18,7 @@ func NewOutbox(size int) *Outbox {
 	return &Outbox{ch: make(chan *pb.AgentFrame, size)}
 }
 
-// Offer enqueues without blocking. Returns false if the message was dropped.
+// Offer enqueues without blocking and reports false if the frame was dropped.
 func (o *Outbox) Offer(msg *pb.AgentFrame) bool {
 	select {
 	case o.ch <- msg:
@@ -35,8 +29,7 @@ func (o *Outbox) Offer(msg *pb.AgentFrame) bool {
 	}
 }
 
-// Put enqueues, blocking until there is room or ctx is done. Used for
-// snapshots, which must be complete to be useful.
+// Put blocks until there is room; snapshots must be complete.
 func (o *Outbox) Put(ctx context.Context, msg *pb.AgentFrame) error {
 	select {
 	case o.ch <- msg:

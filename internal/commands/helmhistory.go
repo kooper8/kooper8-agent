@@ -25,28 +25,21 @@ import (
 )
 
 const (
-	// maxHelmRevisions: the newest revisions read (Helm keeps 10 by default).
 	maxHelmRevisions = 50
-	// maxReleaseBytes bounds one decompressed release record.
+	// maxReleaseBytes caps a decompressed release record (gzip bomb guard).
 	maxReleaseBytes = 32 << 20
-	// maxHistoryBytes bounds the answer; diffs are dropped to fit it.
 	maxHistoryBytes = 1 << 20
-	// maxValueChanges bounds the value paths listed per comparison.
 	maxValueChanges = 500
-	// maxDiffCells bounds the line diff's table (lines × lines).
-	maxDiffCells = 4_000_000
-	hiddenValue  = protocol.HelmHiddenValue
-	// maxFileBytes and maxFilesBytes bound the revision files answer: a
-	// larger file is omitted, then the previous revision's files.
-	maxFileBytes  = 512 << 10
-	maxFilesBytes = 8 << 20
+	maxDiffCells    = 4_000_000
+	hiddenValue     = protocol.HelmHiddenValue
+	maxFileBytes    = 512 << 10
+	maxFilesBytes   = 8 << 20
 )
 
-// lastApplied holds a full copy of the object, Secret data included.
+// lastApplied is dropped: it holds a full copy of the object, Secret data included.
 const lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
 
-// helmRelease is the part of Helm's release record that is read. The
-// chart's templates and files are in the record too, and ignored.
+// helmRelease is the part of Helm's release record the agent reads.
 type helmRelease struct {
 	Version int `json:"version"`
 	Info    struct {
@@ -69,20 +62,20 @@ type helmRelease struct {
 	} `json:"hooks"`
 }
 
-// renderedObject is one object of a release's manifest, ready to diff.
 type renderedObject struct {
 	ref    protocol.HelmObject
-	source string            // the template it came from ("# Source:")
-	yaml   string            // sanitized and redacted
-	data   map[string]string // ConfigMap/Secret: raw value per key, never sent
+	source string
+	yaml   string // sanitized and redacted
+	// data holds ConfigMap/Secret values for change detection; never sent.
+	data map[string]string
 }
 
 type decodedRevision struct {
 	rel     helmRelease
 	objects map[string]renderedObject
 	order   []string
-	values  map[string]any   // flattened: path → leaf
-	files   []renderedObject // manifest order, duplicates kept
+	values  map[string]any
+	files   []renderedObject
 	hooks   []renderedObject
 }
 
@@ -117,7 +110,7 @@ func helmHistory(ctx context.Context, c kubernetes.Interface, p *protocol.Comman
 			out.Undecodable = append(out.Undecodable, s.rev)
 			continue
 		}
-		d.rel.Version = s.rev // the label is what Helm lists
+		d.rel.Version = s.rev
 		rc := protocol.HelmRevisionChanges{
 			Revision: s.rev, Status: d.rel.Info.Status, Description: d.rel.Info.Description,
 			Chart: d.rel.Chart.Metadata.Name, ChartVersion: d.rel.Chart.Metadata.Version, AppVersion: d.rel.Chart.Metadata.AppVersion,
@@ -146,14 +139,12 @@ func helmHistory(ctx context.Context, c kubernetes.Interface, p *protocol.Comman
 	return fitHistory(&out)
 }
 
-// storedRevision is one release Secret: its revision and encoded record.
 type storedRevision struct {
 	rev  int
 	data []byte
 }
 
-// releaseSecrets lists a release's Secrets, oldest first, the newest
-// maxHelmRevisions of them.
+// releaseSecrets returns the newest maxHelmRevisions release Secrets, oldest first.
 func releaseSecrets(ctx context.Context, c kubernetes.Interface, namespace, name string) ([]storedRevision, error) {
 	list, err := c.CoreV1().Secrets(namespace).List(ctx, metav1.ListOptions{LabelSelector: "owner=helm,name=" + name})
 	if err != nil {
@@ -180,8 +171,7 @@ func releaseSecrets(ctx context.Context, c kubernetes.Interface, namespace, name
 	return secrets, nil
 }
 
-// revisionFiles answers with one revision's files and the previous kept
-// (decodable) revision's.
+// revisionFiles returns one revision's files and the previous decodable revision's.
 func revisionFiles(namespace, name string, revision int, secrets []storedRevision, e *Executor) (string, error) {
 	i := slices.IndexFunc(secrets, func(s storedRevision) bool { return s.rev == revision })
 	if i < 0 {
@@ -211,8 +201,7 @@ func revisionFiles(namespace, name string, revision int, secrets []storedRevisio
 	return "", fmt.Errorf("revision %d's files are larger than %d MiB", revision, maxFilesBytes>>20)
 }
 
-// filesOf lays a revision out as files: values-prod.yaml with every value
-// hidden, then each template's objects under its source path, then hooks.
+// filesOf lays a revision out as files: values with every leaf hidden, then templates, then hooks.
 func filesOf(d *decodedRevision) []protocol.HelmFile {
 	vals, _ := yaml.Marshal(hideValues(d.rel.Config))
 	if d.rel.Config == nil {
@@ -252,7 +241,6 @@ func filesOf(d *decodedRevision) []protocol.HelmFile {
 	return files
 }
 
-// hideValues keeps the values' structure and replaces every leaf.
 func hideValues(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
@@ -273,7 +261,6 @@ func hideValues(v any) any {
 	return hiddenValue
 }
 
-// fitHistory marshals the history, dropping diffs until it fits.
 func fitHistory(h *protocol.HelmHistory) (string, error) {
 	b, err := json.Marshal(h)
 	if err != nil || len(b) <= maxHistoryBytes {
@@ -299,8 +286,7 @@ func fitHistory(h *protocol.HelmHistory) (string, error) {
 	return string(b), err
 }
 
-// decodeRevision reads Helm's release record: base64 of (usually
-// gzipped) JSON, inside the Secret's data.
+// decodeRevision decodes a release record: base64 of usually gzipped JSON.
 func decodeRevision(raw []byte, e *Executor) (*decodedRevision, error) {
 	if len(raw) == 0 {
 		return nil, errors.New("no release data")
@@ -349,12 +335,11 @@ func decodeRevision(raw []byte, e *Executor) (*decodedRevision, error) {
 
 var (
 	docSeparator = regexp.MustCompile(`(?m)^---[ \t]*$`)
-	// sourceLine is the comment Helm puts above each rendered template.
-	sourceLine = regexp.MustCompile(`(?m)^# Source: (\S+)[ \t]*$`)
+	sourceLine   = regexp.MustCompile(`(?m)^# Source: (\S+)[ \t]*$`)
 )
 
-// renderManifest splits a release's manifest into objects, each with its
-// ConfigMap or Secret values replaced and the rest redacted.
+// renderManifest splits a manifest into objects with ConfigMap and Secret
+// values hidden and everything else redacted.
 func renderManifest(manifest string, e *Executor) []renderedObject {
 	var out []renderedObject
 	for _, doc := range docSeparator.Split(manifest, -1) {
@@ -389,8 +374,7 @@ func renderManifest(manifest string, e *Executor) []renderedObject {
 		case "ConfigMap":
 			fields = []string{"data", "binaryData"}
 		}
-		// The data fields are set aside with every value replaced, so the
-		// redactor (which would mark "password: (hidden)") sees the rest.
+		// Hidden data is appended after redaction so the redactor never rewrites the placeholders.
 		hidden := map[string]any{}
 		for _, f := range fields {
 			m, ok := obj[f].(map[string]any)
@@ -401,14 +385,13 @@ func renderManifest(manifest string, e *Executor) []renderedObject {
 				o.data = map[string]string{}
 			}
 			for k, v := range m {
-				// stringData and data name the same key: compare as one.
 				o.data[k] = fmt.Sprint(v)
 				m[k] = hiddenValue
 			}
 			hidden[f] = m
 			delete(obj, f)
 		}
-		b, err := yaml.Marshal(obj) // map keys sorted: a stable text
+		b, err := yaml.Marshal(obj)
 		if err != nil {
 			continue
 		}
@@ -425,7 +408,7 @@ func renderManifest(manifest string, e *Executor) []renderedObject {
 	return out
 }
 
-// flattenValues lists the values' leaves by path: a.b, a.list[0].c.
+// flattenValues lists leaves by path, such as a.b and a.list[0].c.
 func flattenValues(prefix string, v any, out map[string]any) {
 	switch t := v.(type) {
 	case map[string]any:
@@ -517,8 +500,7 @@ func compareRevisions(a, b *decodedRevision) protocol.HelmChanges {
 	return ch
 }
 
-// changedDataKeys: keys in both whose value differs (added and removed
-// keys show in the diff).
+// changedDataKeys lists keys present in both whose values differ.
 func changedDataKeys(a, b map[string]string) []string {
 	var out []string
 	for k, av := range a {
@@ -530,7 +512,6 @@ func changedDataKeys(a, b map[string]string) []string {
 	return out
 }
 
-// unifiedDiff diffs two texts by line, with three lines of context.
 func unifiedDiff(a, b, nameA, nameB string) string {
 	if a == b {
 		return ""
@@ -540,7 +521,6 @@ func unifiedDiff(a, b, nameA, nameB string) string {
 	const ctx = 3
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "--- %s\n+++ %s\n", nameA, nameB)
-	// Group ops into hunks around changes.
 	for i := 0; i < len(ops); {
 		if ops[i].op == ' ' {
 			i++
@@ -597,13 +577,12 @@ func splitLines(s string) []string {
 }
 
 type diffOp struct {
-	op   byte // ' ', '-', '+'
+	op   byte
 	line string
-	a, b int // line index in a and b where the op starts
+	a, b int
 }
 
-// diffLines is a longest-common-subsequence line diff; texts too large
-// for its table are shown as removed then added.
+// diffLines is an LCS line diff; inputs over maxDiffCells show as removed then added.
 func diffLines(a, b []string) []diffOp {
 	var ops []diffOp
 	if len(a)*len(b) > maxDiffCells {

@@ -1,12 +1,6 @@
-// Package collector watches cluster state with shared informers (one
-// long-lived WATCH per resource type, not polling) and turns changes into
-// sanitized messages for the backend.
-//
-// What is collected is decided at start: the profiles in profiles.go that
-// the configuration turns on, the API server serves and RBAC permits (see
-// Resolve). Each informer prunes objects before they enter its cache
-// (prune.go), and each change is summarized again before it is sent
-// (sanitize.go, summaries.go).
+// Package collector watches cluster state with informers and sends sanitized
+// summaries. Objects are pruned before caching (prune.go) and summarized
+// again before sending (sanitize.go, summaries.go).
 package collector
 
 import (
@@ -41,19 +35,17 @@ type Collector struct {
 	log      *slog.Logger
 	opts     Options
 
-	// Access is the RBAC check used by Start; SSARAccess unless a test
-	// replaces it.
+	// Access defaults to SSARAccess.
 	Access AccessFunc
 
-	// resync=0 on both factories: rely on watch events only; periodic
-	// resyncs would re-send every object to the backend for no benefit.
+	// No resync: it would re-send every object to the backend.
 	typed    informers.SharedInformerFactory
 	metadata metadatainformer.SharedInformerFactory
 	// filtered holds a metadata factory per label selector.
 	filtered map[string]metadatainformer.SharedInformerFactory
 	metaAPI  metadata.Interface
 	active   []collected
-	live     atomic.Bool // forward deltas only after the initial sync
+	live     atomic.Bool // set after the initial sync; deltas before it are covered by Snapshot
 
 	snapMu     sync.Mutex
 	snapCancel context.CancelFunc
@@ -81,8 +73,6 @@ func New(kube kubernetes.Interface, meta metadata.Interface, m metricsclient.Int
 	}
 }
 
-// Start resolves what to collect, registers the informers, waits for the
-// initial list, and starts the metrics poller.
 func (c *Collector) Start(ctx context.Context) error {
 	c.rootCtx = ctx
 
@@ -166,7 +156,6 @@ func (c *Collector) Start(ctx context.Context) error {
 	return nil
 }
 
-// Kinds lists the collected kinds, in snapshot order.
 func (c *Collector) Kinds() []string {
 	out := make([]string, 0, len(c.active))
 	for _, a := range c.active {
@@ -229,9 +218,8 @@ func (c *Collector) emitEvent(o any) {
 	}
 }
 
-// Snapshot re-sends the full current state from the local cache (no API
-// server calls). Called on every (re)connect so the backend can rebuild
-// state after drops or restarts. A new snapshot cancels one in progress.
+// Snapshot re-sends the full state from the cache on every connect, repairing
+// dropped deltas. A new snapshot cancels one in progress.
 func (c *Collector) Snapshot() {
 	c.snapMu.Lock()
 	if c.snapCancel != nil {
@@ -243,8 +231,7 @@ func (c *Collector) Snapshot() {
 
 	go func() {
 		defer cancel()
-		// The markers let the control plane tell "not sent" from "deleted
-		// while disconnected": every object of these kinds comes between them.
+		// The markers let the control plane tell "not sent" from "deleted while disconnected".
 		kinds := c.Kinds()
 		if c.out.Put(ctx, protocol.SnapshotFrame(pb.Snapshot_PHASE_BEGIN, kinds)) != nil {
 			return
@@ -285,7 +272,7 @@ func (c *Collector) metricsLoop(ctx context.Context) {
 		}
 		m, err := c.collectMetrics(ctx)
 		if err != nil {
-			// metrics-server is optional; don't spam logs if it's missing.
+			// metrics-server is optional.
 			if time.Since(lastWarn) > 10*time.Minute {
 				c.log.Warn("metrics.k8s.io unavailable (is metrics-server installed?)", "err", err)
 				lastWarn = time.Now()

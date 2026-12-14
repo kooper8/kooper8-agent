@@ -26,13 +26,6 @@ import (
 	"github.com/oper8-live/oper8-protocol/redact"
 )
 
-// apply_manifest: server-side apply of one object of a bounded set of
-// kinds (protocol.ApplyKinds), checked by protocol.CheckManifest here as
-// well as in the control plane. Its report covers only the fields the
-// manifest sets: their values before and after, redacted, and the manifest
-// that puts them back.
-
-// typedClient is what apply needs of a kind's typed client.
 type typedClient[T runtime.Object] interface {
 	Get(ctx context.Context, name string, o metav1.GetOptions) (T, error)
 	Patch(ctx context.Context, name string, pt types.PatchType, data []byte, o metav1.PatchOptions, sub ...string) (T, error)
@@ -85,6 +78,8 @@ var applyClients = map[string]func(c kubernetes.Interface, ns string) applyClien
 	},
 }
 
+// applyManifest server-side applies one object of a kind in protocol.ApplyKinds,
+// reporting the redacted before and after of only the fields the manifest sets.
 func applyManifest(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPayload, e *Executor) (string, error) {
 	m, err := protocol.ParseManifest(p.Manifest, p.Namespace, p.Name)
 	if err != nil {
@@ -132,8 +127,7 @@ func applyManifest(ctx context.Context, c kubernetes.Interface, p *protocol.Comm
 			return "", err
 		}
 	}
-	// A pod acts as any service account of its namespace: a manifest may
-	// keep its workload's account or use the default, not pick another.
+	// Picking another service account would grant the pods its permissions.
 	if m.ServiceAccount != "" && m.ServiceAccount != "default" && m.ServiceAccount != serviceAccountOf(m.Kind, beforeMap) {
 		return "", fmt.Errorf("the manifest runs its pods as service account %q; apply_manifest keeps a workload's service account or uses default", m.ServiceAccount)
 	}
@@ -166,15 +160,13 @@ func applyManifest(ctx context.Context, c kubernetes.Interface, p *protocol.Comm
 	} else {
 		obj := m.Object
 		if p.ResourceVersion != "" {
-			// Server-side apply refuses (409) a body whose resourceVersion is
-			// not the object's: the API server's own precondition.
 			obj["metadata"].(map[string]any)["resourceVersion"] = p.ResourceVersion
 		}
 		body, err := json.Marshal(obj)
 		if err != nil {
 			return "", err
 		}
-		force := true // take the fields the manifest sets from other managers
+		force := true
 		after, err = kc.apply(ctx, m.Name, body, metav1.PatchOptions{FieldManager: fieldManager, Force: &force, DryRun: dryRun})
 		delete(obj["metadata"].(map[string]any), "resourceVersion")
 		if err != nil {
@@ -266,8 +258,7 @@ func serviceAccountOf(kind string, obj map[string]any) string {
 	return "default"
 }
 
-// summarizeApplied is obj as the agent collects it. ConfigMaps are
-// collected as their keys, never values, and so summarized.
+// summarizeApplied summarizes ConfigMaps as keys only, never values.
 func summarizeApplied(kind string, obj runtime.Object) (json.RawMessage, error) {
 	if obj == nil {
 		return json.RawMessage("null"), nil
@@ -278,11 +269,7 @@ func summarizeApplied(kind string, obj runtime.Object) (json.RawMessage, error) 
 	return summarize(kind, obj.(metav1.Object))
 }
 
-// ---- fields the manifest sets ----
-
-// project is src cut down to the fields shape (a manifest) sets: maps by
-// key, lists whose items have a merge key by that key, other lists whole.
-// Absent fields stay absent.
+// project cuts src down to the fields set in shape, matching list items by merge key.
 func project(src, shape any) any {
 	switch sh := shape.(type) {
 	case map[string]any:
@@ -325,7 +312,7 @@ func project(src, shape any) any {
 	}
 }
 
-// itemKey is a list item's merge key, as server-side apply matches items.
+// itemKey is a list item's merge key, as server-side apply matches it.
 func itemKey(v any) string {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -373,8 +360,7 @@ func keyedList(l []any) bool {
 	return true
 }
 
-// leaves flattens v to path → JSON value; keyed lists by their items' keys,
-// other lists as one value.
+// leaves flattens v to path → value; unkeyed lists stay whole.
 func leaves(prefix string, v any, out map[string]any) {
 	switch x := v.(type) {
 	case map[string]any:
@@ -402,8 +388,6 @@ func leaves(prefix string, v any, out map[string]any) {
 	}
 }
 
-// diffFields fills report.Changes from the projections before and after,
-// with string values redacted.
 func diffFields(r *redact.Redactor, report *protocol.ApplyReport, before, after map[string]any) {
 	b, a := map[string]any{}, map[string]any{}
 	if before != nil {
@@ -447,13 +431,11 @@ func diffFields(r *redact.Redactor, report *protocol.ApplyReport, before, after 
 	}
 }
 
-// sensitiveName: a field whose name says it holds a credential. The
-// redactor finds credentials by their shape; an env var or ConfigMap key
-// named DB_PASSWORD can hold any string.
+// sensitiveName catches credentials the shape-based redactor cannot, such as
+// an env var named DB_PASSWORD holding an arbitrary string.
 var sensitiveName = regexp.MustCompile(`(?i)pass|secret|token|key|credential|auth|private|cert|dsn|conn`)
 
-// fieldName is the name a path's value goes by: an env var's name for
-// its value, a ConfigMap key, or the last field.
+// fieldName is the env var name, ConfigMap key or last field a path names.
 func fieldName(path string) string {
 	segs := strings.Split(path, ".")
 	last := segs[len(segs)-1]
@@ -473,14 +455,11 @@ func dataPath(path string) bool {
 	return strings.HasPrefix(path, "data.") || strings.HasPrefix(path, "binaryData.")
 }
 
-// redactJSON is v (the value at path) as JSON, redacted.
 func redactJSON(r *redact.Redactor, path string, v any, n *int) json.RawMessage {
 	b, _ := json.Marshal(redactValue(r, path, v, n))
 	return b
 }
 
-// redactValue passes strings through the redactor, and replaces whole the
-// values of env vars and ConfigMap keys with credential-like names.
 func redactValue(r *redact.Redactor, path string, v any, n *int) any {
 	switch x := v.(type) {
 	case string:
@@ -512,9 +491,8 @@ func redactValue(r *redact.Redactor, path string, v any, n *int) any {
 	return v
 }
 
-// inverseManifest is the manifest putting back the fields the manifest
-// sets (pb: their values before), and how many of those values the
-// redactor would change: if any, the inverse would leak or corrupt them.
+// inverseManifest restores the previous values pb. It returns no manifest when
+// any value looks like a credential, which the inverse would otherwise leak.
 func inverseManifest(m *protocol.Manifest, pb map[string]any, r *redact.Redactor) (json.RawMessage, int) {
 	inv := map[string]any{}
 	for k, v := range pb {

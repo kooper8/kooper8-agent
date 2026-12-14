@@ -14,10 +14,7 @@ import (
 	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
-// helmRollback rolls a release back to an earlier revision. Helm does not
-// render anything for it: it re-applies that revision's stored chart,
-// values and manifest as a new revision, so the dry run compares the two
-// manifests and dry-runs each change as the person, as an upgrade's does.
+// helmRollback re-applies an earlier revision's stored manifest; nothing is rendered.
 func helmRollback(ctx context.Context, _ kubernetes.Interface, p *protocol.CommandPayload, e *Executor) (string, error) {
 	if err := protocol.CheckHelmParams(p.Action, p.Namespace, p.Name, p.Params, false); err != nil {
 		return "", err
@@ -105,7 +102,6 @@ func helmRollback(ctx context.Context, _ kubernetes.Interface, p *protocol.Comma
 		})
 	}
 
-	// What runs is what was approved: the same changes to the same objects.
 	if want := p.Params[protocol.HelmExpectObjects]; want != "" && want != report.ObjectsDigest {
 		return "", fmt.Errorf("%s: the rollback makes different changes than were approved; preflight again", protocol.PreconditionFailed)
 	}

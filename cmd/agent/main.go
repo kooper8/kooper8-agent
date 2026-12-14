@@ -53,7 +53,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	restCfg.UserAgent = "oper8/" + cfg.AgentVersion
-	restCfg.QPS, restCfg.Burst = 20, 40 // be a polite API-server citizen
+	restCfg.QPS, restCfg.Burst = 20, 40
 
 	kube, err := kubernetes.NewForConfig(restCfg)
 	if err != nil {
@@ -166,7 +166,6 @@ func run(log *slog.Logger) error {
 
 	go reportStats(ctx, outbox)
 	if slices.Contains(policy.Tiers(), protocol.TierDebug) {
-		// Expired debug grants are deleted here, by the agent itself.
 		go commands.ReapDebugGrants(ctx, kube, policy.DebugNamespaces, 30*time.Second, log.With("component", "debug"))
 	}
 
@@ -199,7 +198,7 @@ func run(log *slog.Logger) error {
 	return client.Run(ctx)
 }
 
-// kubeConfig uses the pod's ServiceAccount in-cluster, or $KUBECONFIG for local dev.
+// kubeConfig uses the in-cluster ServiceAccount, else $KUBECONFIG.
 func kubeConfig() (*rest.Config, error) {
 	if c, err := rest.InClusterConfig(); err == nil {
 		return c, nil

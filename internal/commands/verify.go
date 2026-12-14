@@ -1,10 +1,6 @@
-// Package commands verifies and executes admin commands from the backend.
-//
-// The websocket is already mTLS-authenticated, but we do NOT trust it alone.
-// Every command carries an Ed25519 signature made by a key the backend keeps
-// in a KMS/HSM, separate from the web tier. So an attacker who gets code
-// execution on the backend's websocket servers, or a man-in-the-middle with
-// a stolen TLS cert, still cannot forge commands.
+// Package commands verifies and runs commands from the backend. The mTLS
+// channel alone is not trusted: every command must carry an Ed25519 signature
+// from a key held apart from the backend's web tier.
 package commands
 
 import (
@@ -32,23 +28,21 @@ const (
 var ErrReplay = errors.New("replayed command (nonce already used)")
 
 type Verifier struct {
-	pubKeys   []ed25519.PublicKey // more than one key allows rotation without downtime
+	pubKeys   []ed25519.PublicKey
 	clusterID string
 	now       func() time.Time
-	// The nonce cache is in memory and lost on restart. Rejecting commands
-	// issued before this process started closes that replay gap (down to
-	// ClockSkew).
+	// notBefore rejects commands issued before start: the nonce cache does not survive restarts.
 	notBefore time.Time
 
-	mu   sync.Mutex
-	seen map[string]time.Time // nonce -> expiry
+	mu             sync.Mutex
+	nonceExpiresAt map[string]time.Time
 }
 
 func NewVerifier(clusterID string, keys ...ed25519.PublicKey) *Verifier {
-	return &Verifier{pubKeys: keys, clusterID: clusterID, now: time.Now, notBefore: time.Now(), seen: map[string]time.Time{}}
+	return &Verifier{pubKeys: keys, clusterID: clusterID, now: time.Now, notBefore: time.Now(), nonceExpiresAt: map[string]time.Time{}}
 }
 
-// LoadPublicKeys reads one or more PEM "PUBLIC KEY" blocks (Ed25519, PKIX).
+// LoadPublicKeys reads one or more PEM Ed25519 public keys; several allow key rotation.
 func LoadPublicKeys(path string) ([]ed25519.PublicKey, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -77,8 +71,8 @@ func LoadPublicKeys(path string) ([]ed25519.PublicKey, error) {
 	return keys, nil
 }
 
-// Verify checks signature, cluster binding, freshness and replay, in that
-// order. Nothing in the payload is trusted until the signature passes.
+// Verify checks signature, cluster binding, freshness and replay; nothing in
+// the payload is read before the signature passes.
 func (v *Verifier) Verify(sc protocol.SignedCommand) (*protocol.CommandPayload, error) {
 	payload, err := base64.StdEncoding.DecodeString(sc.Payload)
 	if err != nil {
@@ -99,8 +93,6 @@ func (v *Verifier) Verify(sc protocol.SignedCommand) (*protocol.CommandPayload, 
 		return nil, fmt.Errorf("decode payload: %w", err)
 	}
 
-	// Cluster binding: a command signed for cluster A cannot be replayed
-	// against cluster B, even though both trust the same signing key.
 	if p.ClusterID != v.clusterID {
 		return nil, fmt.Errorf("command is for cluster %q, this is %q", p.ClusterID, v.clusterID)
 	}
@@ -141,17 +133,17 @@ func (v *Verifier) signatureValid(payload, sig []byte) bool {
 func (v *Verifier) markNonce(nonce string, until, now time.Time) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	for n, exp := range v.seen {
+	for n, exp := range v.nonceExpiresAt {
 		if now.After(exp) {
-			delete(v.seen, n)
+			delete(v.nonceExpiresAt, n)
 		}
 	}
-	if _, dup := v.seen[nonce]; dup {
+	if _, dup := v.nonceExpiresAt[nonce]; dup {
 		return ErrReplay
 	}
-	if len(v.seen) >= maxNonces {
-		return errors.New("replay cache full; refusing command") // fail closed
+	if len(v.nonceExpiresAt) >= maxNonces {
+		return errors.New("replay cache full; refusing command")
 	}
-	v.seen[nonce] = until
+	v.nonceExpiresAt[nonce] = until
 	return nil
 }

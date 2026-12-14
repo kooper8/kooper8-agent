@@ -14,28 +14,22 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-// MaxExtraResources caps the custom resources one agent collects: each is
-// a watch on the API server and an entry in the gateway's state.
+// MaxExtraResources caps custom resources: each costs a watch and gateway state.
 const MaxExtraResources = 32
 
-// Options says what to collect beyond the built-in profiles.
 type Options struct {
 	// Exclude lists wire kinds not to collect, e.g. ReplicaSet.
 	Exclude []string
 	// ConfigMaps and Secrets turn on their keys-only profiles.
 	ConfigMaps bool
 	Secrets    bool
-	// HelmReleases turns on HelmRevision: Helm's release Secrets,
-	// metadata only.
+	// HelmReleases collects Helm release Secrets, metadata only.
 	HelmReleases bool
-	// RBAC turns on Role, ClusterRole and their bindings.
-	RBAC bool
-	// Extra lists further resources, usually custom resources, to collect
-	// metadata-only. The version is taken from discovery.
+	RBAC         bool
+	// Extra resources are collected metadata-only at their preferred version.
 	Extra []schema.GroupResource
 }
 
-// Skipped is a profile that is not collected, and why.
 type Skipped struct {
 	Kind   string
 	Reason string
@@ -45,8 +39,7 @@ type Skipped struct {
 // every namespace.
 type AccessFunc func(ctx context.Context, gvr schema.GroupVersionResource, verb string) (bool, error)
 
-// SSARAccess asks the API server with SelfSubjectAccessReviews, which every
-// authenticated identity may create.
+// SSARAccess checks access with SelfSubjectAccessReviews.
 func SSARAccess(kube kubernetes.Interface) AccessFunc {
 	return func(ctx context.Context, gvr schema.GroupVersionResource, verb string) (bool, error) {
 		r, err := kube.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, &authzv1.SelfSubjectAccessReview{
@@ -105,16 +98,12 @@ func dnsSubdomain(s string) bool {
 	return true
 }
 
-// catalog is every profile the agent can collect without Extra.
 func catalog() []Profile {
 	return append(append(builtinProfiles(), configMapProfile, secretProfile, helmProfile), rbacProfiles...)
 }
 
-// Resolve decides what to collect: the profiles that Options turn on, the
-// API server serves, and RBAC lets the agent list and watch. A profile that
-// is not served or not permitted is skipped rather than failing the agent,
-// so it runs with whatever its Helm values granted. Errors are returned
-// only when the API server cannot answer for a built-in profile.
+// Resolve picks the enabled profiles that are served and that RBAC permits.
+// Others are skipped rather than failing, so the agent runs with whatever it was granted.
 func Resolve(ctx context.Context, disc discovery.DiscoveryInterface, access AccessFunc, opts Options) ([]Profile, []Skipped, error) {
 	var want []Profile
 	for _, p := range builtinProfiles() {
@@ -195,8 +184,7 @@ type resolver struct {
 	lists map[string]*metav1.APIResourceList // by group/version; nil when not served
 }
 
-// lookup finds a resource in discovery. It returns nil, nil when the API
-// server does not serve it.
+// lookup returns nil, nil when the resource is not served.
 func (r *resolver) lookup(gvr schema.GroupVersionResource) (*metav1.APIResource, error) {
 	gv := gvr.GroupVersion().String()
 	list, seen := r.lists[gv]
@@ -222,7 +210,6 @@ func (r *resolver) lookup(gvr schema.GroupVersionResource) (*metav1.APIResource,
 	return nil, nil
 }
 
-// preferred resolves a group/resource to the group's preferred version.
 func (r *resolver) preferred(gr schema.GroupResource) (schema.GroupVersionResource, *metav1.APIResource, error) {
 	groups, err := r.disc.ServerGroups()
 	if err != nil {
@@ -245,7 +232,7 @@ func (r *resolver) preferred(gr schema.GroupResource) (schema.GroupVersionResour
 	return schema.GroupVersionResource{}, nil, fmt.Errorf("API group %s is not served by this API server", gr.Group)
 }
 
-// servable reports why a discovered resource cannot be collected, or "".
+// servable returns why a resource cannot be collected, or "".
 func servable(res *metav1.APIResource, gvr schema.GroupVersionResource) string {
 	if res == nil {
 		return fmt.Sprintf("%s is not served by this API server", gvr.GroupVersion())

@@ -20,15 +20,12 @@ import (
 	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
-// debugUID and debugGID: the debug container runs as nobody.
-const debugUID = 65534
+const nobodyUID = 65534
 
-// debugNow is the agent's clock for sessions (tests replace it).
 var debugNow = time.Now
 
-// debugPod adds the session's ephemeral container to the pod and grants
-// the user attach on that pod alone, until the session expires. It runs
-// only as a change plan: a dry run first, then with the plan.
+// debugPod adds an ephemeral container and grants the user attach on that pod
+// alone until the session expires.
 func debugPod(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPayload, e *Executor) (string, error) {
 	if err := protocol.CheckDebugParams(p.Action, p.Params); err != nil {
 		return "", err
@@ -58,7 +55,6 @@ func debugPod(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPa
 		return "", fmt.Errorf("pod %s is %s, not running", p.Name, pod.Status.Phase)
 	}
 	if pod.Spec.HostNetwork || pod.Spec.HostPID || pod.Spec.HostIPC {
-		// A shell in the host's namespaces is a shell on the node.
 		return "", errors.New("the pod uses the host's network, PID or IPC namespace: no debug container")
 	}
 	if target != "" && !slices.ContainsFunc(pod.Spec.Containers, func(c corev1.Container) bool { return c.Name == target }) {
@@ -104,9 +100,7 @@ func debugPod(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPa
 		return "", fmt.Errorf("granting attach: %w", err)
 	}
 	if p.DryRun {
-		// A dry-run Role is not stored, and the API server must find the
-		// Role to check a binding to it: ask whether the binding would be
-		// allowed instead.
+		// A dry-run binding cannot reference a dry-run Role, so ask RBAC instead.
 		if err := canCreateBindings(ctx, c, p.Namespace); err != nil {
 			return "", fmt.Errorf("granting attach: %w", err)
 		}
@@ -126,8 +120,6 @@ func debugPod(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPa
 	return debugResult(p, pod, after, msg, rep)
 }
 
-// canCreateBindings asks the API server whether the agent may create
-// RoleBindings in ns.
 func canCreateBindings(ctx context.Context, c kubernetes.Interface, ns string) error {
 	r, err := c.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, &authorizationv1.SelfSubjectAccessReview{
 		Spec: authorizationv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authorizationv1.ResourceAttributes{
@@ -143,11 +135,10 @@ func canCreateBindings(ctx context.Context, c kubernetes.Interface, ns string) e
 	return nil
 }
 
-// debugContainer: non-root, no capabilities or privilege escalation, a
-// read-only root, no volumes or environment; its shell is killed when
-// the session ends, so it cannot outlive the grant.
+// debugContainer is unprivileged, has no volumes or env, and its shell is
+// killed when the session ends.
 func debugContainer(name, image, target string, minutes int) corev1.EphemeralContainer {
-	no, yes, uid := false, true, int64(debugUID)
+	no, yes, uid := false, true, int64(nobodyUID)
 	return corev1.EphemeralContainer{
 		TargetContainerName: target,
 		EphemeralContainerCommon: corev1.EphemeralContainerCommon{
@@ -164,9 +155,7 @@ func debugContainer(name, image, target string, minutes int) corev1.EphemeralCon
 	}
 }
 
-// endDebug deletes a session's grant. The ephemeral container cannot be
-// removed from the pod (Kubernetes keeps it); its shell ends with the
-// session, and without the grant nobody it was for can attach.
+// endDebug deletes a session's grant; Kubernetes cannot remove the ephemeral container.
 func endDebug(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPayload, e *Executor) (string, error) {
 	if err := protocol.CheckDebugParams(p.Action, p.Params); err != nil {
 		return "", err
@@ -213,7 +202,7 @@ func endDebug(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPa
 	return debugResult(p, pod, pod, msg, rep)
 }
 
-// deleteGrant deletes a session's RoleBinding and Role, if they are its.
+// deleteGrant deletes a session's RoleBinding and Role, refusing any not labelled for it.
 func deleteGrant(ctx context.Context, c kubernetes.Interface, ns, name, session string, dryRun []string) error {
 	if b, err := c.RbacV1().RoleBindings(ns).Get(ctx, name, metav1.GetOptions{}); err == nil {
 		if b.Labels[protocol.DebugSessionLabel] != session {
@@ -245,8 +234,7 @@ func deleteGrant(ctx context.Context, c kubernetes.Interface, ns, name, session 
 func debugResult(p *protocol.CommandPayload, before, after *corev1.Pod, msg string, rep *protocol.DebugReport) (string, error) {
 	res := protocol.MutationResult{Kind: "Pod", DryRun: p.DryRun, Message: msg, Debug: rep}
 	var err error
-	// A pod that is gone (ending a session after it) is named, not null:
-	// null would read as the change deleting it.
+	// A vanished pod is named rather than null, which would read as a deletion.
 	sum := func(o *corev1.Pod) (json.RawMessage, error) {
 		if o == nil {
 			return json.Marshal(map[string]string{"namespace": p.Namespace, "name": p.Name})
@@ -263,9 +251,7 @@ func debugResult(p *protocol.CommandPayload, before, after *corev1.Pod, msg stri
 	return string(out), err
 }
 
-// ReapDebugGrants deletes expired debug grants every interval until ctx
-// ends: the agent enforces the expiry itself, whether or not the control
-// plane is reachable. It lists in namespaces (all when empty).
+// ReapDebugGrants deletes expired debug grants, enforcing expiry without the control plane.
 func ReapDebugGrants(ctx context.Context, c kubernetes.Interface, namespaces []string, interval time.Duration, log *slog.Logger) {
 	if len(namespaces) == 0 {
 		namespaces = []string{metav1.NamespaceAll}
@@ -301,7 +287,7 @@ func reapOnce(ctx context.Context, c kubernetes.Interface, ns string, log *slog.
 	for _, r := range roles.Items {
 		grants = append(grants, grant{r.Namespace, r.Name, r.Labels[protocol.DebugSessionLabel], r.Annotations[protocol.DebugExpiresAnnot]})
 	}
-	for _, b := range bindings.Items { // a binding left without its role
+	for _, b := range bindings.Items {
 		grants = append(grants, grant{b.Namespace, b.Name, b.Labels[protocol.DebugSessionLabel], b.Annotations[protocol.DebugExpiresAnnot]})
 	}
 	done := map[string]bool{}
@@ -310,7 +296,7 @@ func reapOnce(ctx context.Context, c kubernetes.Interface, ns string, log *slog.
 			continue
 		}
 		exp, err := time.Parse(time.RFC3339, g.expires)
-		// An unreadable expiry is treated as expired: fail closed.
+		// An unreadable expiry counts as expired.
 		if err == nil && debugNow().Before(exp) {
 			continue
 		}

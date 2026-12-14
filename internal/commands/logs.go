@@ -19,26 +19,21 @@ import (
 	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
-// Limits of one read_logs call. Logs are fetched on demand for a person
-// looking at one container, never streamed in bulk.
 const (
 	DefaultTailLines = 200
 	MaxTailLines     = protocol.MaxLogTailLines
 	MaxSinceSeconds  = protocol.MaxLogSinceSeconds
-	// What the API server is asked for, at most.
-	fetchLimitBytes = 2 << 20
-	// What leaves the cluster, at most: the newest lines that fit.
-	MaxOutputBytes = 256 << 10
-	MaxLineBytes   = 4 << 10
+	fetchLimitBytes  = 2 << 20
+	MaxOutputBytes   = 256 << 10
+	MaxLineBytes     = 4 << 10
 )
 
-// LogResult is read_logs' output.
 type LogResult = protocol.LogResult
 
 type logParams struct {
 	container string
 	tail      int64
-	since     int64 // 0: no limit
+	since     int64
 	previous  bool
 }
 
@@ -76,8 +71,7 @@ func parseLogParams(params map[string]string) (logParams, error) {
 	return lp, nil
 }
 
-// defaultContainer picks what kubectl logs picks: the annotated default
-// container, else the only or first one.
+// defaultContainer picks the container kubectl logs would.
 func defaultContainer(pod *corev1.Pod) string {
 	if c := pod.Annotations["kubectl.kubernetes.io/default-container"]; c != "" {
 		return c
@@ -131,14 +125,12 @@ func readLogs(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPa
 	return string(out), nil
 }
 
-// processLogs redacts the whole text (a private key spans lines), cuts
-// long lines, and keeps the newest lines that fit MaxOutputBytes.
+// processLogs redacts the whole text at once (a private key spans lines), then
+// keeps the newest lines that fit MaxOutputBytes.
 func processLogs(raw []byte, redactText func(string) (string, int)) LogResult {
 	var res LogResult
 	if len(raw) > fetchLimitBytes {
 		raw, res.Truncated = raw[:fetchLimitBytes], true
-		// The cut may split a line (or a UTF-8 sequence): drop the partial
-		// last line.
 		if i := bytes.LastIndexByte(raw, '\n'); i >= 0 {
 			raw = raw[:i+1]
 		}
@@ -157,7 +149,6 @@ func processLogs(raw []byte, redactText func(string) (string, int)) LogResult {
 		}
 		lines = append(lines, line)
 	}
-	// Newest last; keep from the end.
 	size, start := 0, len(lines)
 	for start > 0 && size+len(lines[start-1])+1 <= MaxOutputBytes {
 		start--

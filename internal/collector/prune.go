@@ -11,20 +11,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// Pruning is the first sanitization layer. It runs as the informer's
-// transform, before an object enters the agent's cache, and builds a new
-// object of the same type from an allowlist of fields. Nothing else of the
-// original is kept: env values, args, probes, volumes, annotations,
-// managedFields, ConfigMap and Secret data never reach the cache, and the
-// cache holds a fraction of the memory full objects would take.
-//
-// Each prune function constructs; none deletes from or mutates its input.
-// That makes them safe on objects client-go still holds elsewhere, and
-// idempotent, which client-go requires of transforms.
-//
-// The summaries in sanitize.go are the second layer: they read the pruned
-// object and decide the wire shape. TestPruneKeepsSummary checks that
-// pruning never removes a field a summary reads.
+// Pruning is the first sanitization layer, run as the informer transform: each
+// function builds a new object from an allowlist of fields, so env, args,
+// probes, volumes and data never reach the cache. Prune functions never mutate
+// their input, which keeps them idempotent as client-go requires.
+// TestPruneKeepsSummary checks they keep every field a summary reads.
 
 func pruneMeta(m metav1.ObjectMeta) metav1.ObjectMeta {
 	out := metav1.ObjectMeta{
@@ -45,9 +36,7 @@ func pruneMeta(m metav1.ObjectMeta) metav1.ObjectMeta {
 			out.Annotations[k] = v
 		}
 	}
-	// Of managedFields, only who last wrote spec or metadata, and when: the
-	// change ledger attributes changes with it. The field paths are dropped;
-	// they can name ConfigMap and Secret keys.
+	// Only the last writer is kept: managedFields paths can name ConfigMap and Secret keys.
 	if w := lastWriter(m.ManagedFields); w != nil {
 		out.ManagedFields = []metav1.ManagedFieldsEntry{{Manager: w.Manager, Operation: w.Operation, Time: w.Time}}
 	}
@@ -59,14 +48,12 @@ func pruneMeta(m metav1.ObjectMeta) metav1.ObjectMeta {
 	return out
 }
 
-// lastWriter is the most recent managedFields entry for the main resource
-// (not a subresource such as status), or nil.
+// lastWriter is the newest managedFields entry outside status, or nil.
 func lastWriter(entries []metav1.ManagedFieldsEntry) *metav1.ManagedFieldsEntry {
 	var last *metav1.ManagedFieldsEntry
 	for i := range entries {
 		e := &entries[i]
-		// Status writes are controllers reporting, not someone changing
-		// the object; a scale subresource write (kubectl scale) is.
+		// Status writes are controllers reporting; scale writes are real changes.
 		if e.Subresource == "status" || e.Time == nil {
 			continue
 		}
@@ -88,10 +75,8 @@ func pruneConditions[C any](in []C, f func(C) C) []C {
 	return out
 }
 
-// pruneContainers keeps what identifies a container and what it asks of
-// the node. Deliberately dropped: Command, Args, Env, EnvFrom (secrets in
-// plain sight), probes (HTTP headers carry tokens), volume mounts,
-// lifecycle hooks and security context.
+// pruneContainers drops command, args, env, probes (headers carry tokens),
+// mounts and lifecycle hooks.
 func pruneContainers(in []corev1.Container) []corev1.Container {
 	if len(in) == 0 {
 		return nil
@@ -125,7 +110,7 @@ func pruneSelector(s *metav1.LabelSelector) *metav1.LabelSelector {
 	if s == nil {
 		return nil
 	}
-	return s.DeepCopy() // only labels and operators: nothing to drop
+	return s.DeepCopy()
 }
 
 func pruneContainerStatuses(in []corev1.ContainerStatus) []corev1.ContainerStatus {
@@ -134,12 +119,9 @@ func pruneContainerStatuses(in []corev1.ContainerStatus) []corev1.ContainerStatu
 	}
 	out := make([]corev1.ContainerStatus, len(in))
 	for i, s := range in {
-		// State messages are free text from the runtime; only reasons and
-		// exit codes are kept.
+		// State messages are free text; only reasons and exit codes are kept.
 		out[i] = corev1.ContainerStatus{
 			Name: s.Name, Ready: s.Ready, RestartCount: s.RestartCount,
-			// ImageID carries the digest the container runs, which matches
-			// it to its image scan.
 			ImageID:              s.ImageID,
 			State:                pruneContainerState(s.State),
 			LastTerminationState: pruneContainerState(s.LastTerminationState),
@@ -166,9 +148,8 @@ func prunePod(p *corev1.Pod) *corev1.Pod {
 	return &corev1.Pod{
 		ObjectMeta: pruneMeta(p.ObjectMeta),
 		Spec: corev1.PodSpec{
-			NodeName:   p.Spec.NodeName,
-			Containers: pruneContainers(p.Spec.Containers),
-			// For Pod Security Standards: see security.go.
+			NodeName:                     p.Spec.NodeName,
+			Containers:                   pruneContainers(p.Spec.Containers),
 			InitContainers:               pruneSecurityContainers(p.Spec.InitContainers),
 			EphemeralContainers:          pruneEphemeral(p.Spec.EphemeralContainers),
 			Volumes:                      pruneHostPathVolumes(p.Spec.Volumes),
@@ -237,8 +218,7 @@ func prunePVC(c *corev1.PersistentVolumeClaim) *corev1.PersistentVolumeClaim {
 	}
 }
 
-// prunePV drops the volume source entirely: CSI volume attributes, iSCSI,
-// RBD and flex options can all carry credentials.
+// prunePV drops the volume source: CSI, iSCSI, RBD and flex options can carry credentials.
 func prunePV(v *corev1.PersistentVolume) *corev1.PersistentVolume {
 	out := &corev1.PersistentVolume{
 		ObjectMeta: pruneMeta(v.ObjectMeta),
@@ -367,8 +347,7 @@ func pruneIngress(i *networkingv1.Ingress) *networkingv1.Ingress {
 }
 
 func pruneNetworkPolicy(n *networkingv1.NetworkPolicy) *networkingv1.NetworkPolicy {
-	// Rules are kept whole: peers and ports are selectors, CIDRs and
-	// numbers, and network reachability checks need all of them.
+	// Rules hold only selectors, CIDRs and ports, all needed for reachability checks.
 	return &networkingv1.NetworkPolicy{
 		ObjectMeta: pruneMeta(n.ObjectMeta),
 		Spec: networkingv1.NetworkPolicySpec{
@@ -421,8 +400,7 @@ func prunePDB(p *policyv1.PodDisruptionBudget) *policyv1.PodDisruptionBudget {
 	}
 }
 
-// pruneStorageClass drops parameters: some provisioners take credentials
-// there directly.
+// pruneStorageClass drops parameters, which can hold credentials.
 func pruneStorageClass(s *storagev1.StorageClass) *storagev1.StorageClass {
 	return &storagev1.StorageClass{
 		ObjectMeta: pruneMeta(s.ObjectMeta), Provisioner: s.Provisioner, ReclaimPolicy: s.ReclaimPolicy,
@@ -443,9 +421,7 @@ func pruneEvent(e *corev1.Event) *corev1.Event {
 	}
 }
 
-// pruneConfigMap keeps the data's keys and drops every value before the
-// object is cached: the agent lists ConfigMaps whole (RBAC cannot narrow
-// list to metadata), and a value must not outlive the transform.
+// pruneConfigMap keeps keys only, so no value outlives the transform.
 func pruneConfigMap(c *corev1.ConfigMap) *corev1.ConfigMap {
 	out := &corev1.ConfigMap{ObjectMeta: pruneMeta(c.ObjectMeta), Immutable: c.Immutable}
 	if len(c.Data) > 0 {
@@ -463,15 +439,14 @@ func pruneConfigMap(c *corev1.ConfigMap) *corev1.ConfigMap {
 	return out
 }
 
-// pruneSecret: as pruneConfigMap. Type says what the keys hold (tls,
-// dockerconfigjson, a ServiceAccount token); it is not a value.
+// pruneSecret keeps the type and keys only.
 func pruneSecret(s *corev1.Secret) *corev1.Secret {
 	out := &corev1.Secret{ObjectMeta: pruneMeta(s.ObjectMeta), Type: s.Type, Immutable: s.Immutable}
 	keys := make(map[string][]byte, len(s.Data)+len(s.StringData))
 	for k := range s.Data {
 		keys[k] = nil
 	}
-	for k := range s.StringData { // write-only, never returned by the API server; kept for safety
+	for k := range s.StringData {
 		keys[k] = nil
 	}
 	if len(keys) > 0 {

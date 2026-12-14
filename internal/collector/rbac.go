@@ -4,9 +4,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 )
 
-// RBAC objects, for the RBAC analyzer: who may do what. Rules and bindings
-// name verbs, resources and subjects, never data. Opt-in (collect.rbac):
-// it maps the cluster's permissions for the control plane.
+// RBAC objects for the RBAC analyzer: verbs, resources and subjects, never data. Opt-in.
 
 type PolicyRule struct {
 	Verbs           []string `json:"verbs"`
@@ -16,8 +14,7 @@ type PolicyRule struct {
 	NonResourceURLs []string `json:"nonResourceURLs,omitempty"`
 }
 
-// Role is a Role or ClusterRole. An aggregated ClusterRole's rules are
-// those the controller filled in.
+// Role is a Role or ClusterRole.
 type Role struct {
 	ObjectMeta
 	Rules      []PolicyRule `json:"rules"`
@@ -40,7 +37,6 @@ type RoleBinding struct {
 
 var rbacGroup = rbacv1.SchemeGroupVersion.Group
 
-// rbacProfiles: opt-in, like the metadata-only profiles.
 var rbacProfiles = []Profile{
 	typed("ClusterRole", rbacGroup, "v1", "clusterroles", false, pruneClusterRole, SanitizeClusterRole),
 	typed("ClusterRoleBinding", rbacGroup, "v1", "clusterrolebindings", false, pruneClusterRoleBinding, SanitizeClusterRoleBinding),
@@ -71,7 +67,7 @@ func pruneRole(r *rbacv1.Role) *rbacv1.Role {
 func pruneClusterRole(r *rbacv1.ClusterRole) *rbacv1.ClusterRole {
 	out := &rbacv1.ClusterRole{ObjectMeta: pruneMeta(r.ObjectMeta), Rules: pruneRules(r.Rules)}
 	if r.AggregationRule != nil {
-		out.AggregationRule = &rbacv1.AggregationRule{} // that it is one; selectors are not needed
+		out.AggregationRule = &rbacv1.AggregationRule{}
 	}
 	return out
 }

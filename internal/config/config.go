@@ -1,6 +1,5 @@
-// Package config loads agent settings from environment variables.
-// Everything security-relevant defaults to the safe value: writes are off,
-// impersonation is off, and the backend must be wss://.
+// Package config loads agent settings from the environment. Every
+// security-relevant setting defaults to off, and the backend must be wss://.
 package config
 
 import (
@@ -14,56 +13,56 @@ import (
 )
 
 type Config struct {
-	ClusterID  string // must match the CN of the agent's client certificate
-	BackendURL string // wss://backend.example.com/agent
+	// ClusterID must match the CN of the agent's client certificate.
+	ClusterID  string
+	BackendURL string
 
-	TLSCertFile   string // agent client cert (mTLS)
-	TLSKeyFile    string
-	BackendCAFile string // CA that signed the backend's server cert (pinned trust root)
+	TLSCertFile       string
+	TLSKeyFile        string
+	BackendCAFile     string
+	CommandPubKeyFile string
 
-	CommandPubKeyFile string // Ed25519 public key (PEM) used to verify commands
-
-	// Enrollment mode (ENROLL_URL set): the agent creates its own key and
-	// obtains/renews its cert. Otherwise TLSCertFile/TLSKeyFile are used as-is.
-	EnrollURL      string // https://agents.example.com:8444
-	JoinToken      string // one-time; only needed until the first cert is stored
-	CredSecretName string // store creds in this Secret (in-cluster) ...
+	// With EnrollURL set the agent creates its own key and certificate,
+	// stored in CredSecretName or CredDir.
+	EnrollURL      string
+	JoinToken      string
+	CredSecretName string
 	PodNamespace   string
-	CredDir        string // ... or in this directory (local dev)
+	CredDir        string
 
-	EnableWrite       bool     // allow mutating commands at all
-	EnableApply       bool     // also apply_manifest (bounded kinds); needs EnableWrite
-	EnableDebug       bool     // debug sessions (debug_pod); needs EnableWrite, not impersonation
-	DebugImages       []string // images a debug container may run
-	DebugMaxMinutes   int      // longest debug session
-	DebugNamespaces   []string // empty = WriteNamespaces
-	ImpersonateActors bool     // run commands as the requesting human via K8s impersonation
-	WriteNamespaces   []string // empty = all namespaces (when writes are enabled)
+	// Empty namespace lists mean all namespaces.
+	EnableWrite       bool
+	EnableApply       bool
+	EnableDebug       bool
+	DebugImages       []string
+	DebugMaxMinutes   int
+	DebugNamespaces   []string
+	ImpersonateActors bool
+	WriteNamespaces   []string
 	MaxReplicas       int32
 
-	// Helm chart installs, upgrades and uninstalls (helm_install, helm_upgrade, helm_rollback, helm_uninstall): as the requesting
-	// person, so they need EnableWrite and ImpersonateActors.
+	// Helm actions run as the requesting person, so they need
+	// EnableWrite and ImpersonateActors. Nil HelmNamespaces means any.
 	EnableHelm             bool
-	HelmNamespaces         []string // nil = any namespace (HELM_NAMESPACES=*)
-	HelmAllowClusterScoped bool     // charts may create CRDs and cluster-scoped objects
-	HelmChartHosts         []string // empty = any public host; listed hosts may be private
+	HelmNamespaces         []string
+	HelmAllowClusterScoped bool
+	HelmChartHosts         []string
 	HelmMaxChartBytes      int64
-	HelmCredentialsFile    string // private HTTP repositories' logins
-	HelmRegistryConfig     string // docker config.json for private OCI registries
+	HelmCredentialsFile    string
+	HelmRegistryConfig     string
 
-	// The read-logs tier: on-demand pod logs, redacted in the agent.
 	EnableLogs        bool
-	LogNamespaces     []string // empty = all namespaces
-	LogRedactPatterns []string // extra RE2 patterns, one per line of LOG_REDACT_PATTERNS
+	LogNamespaces     []string
+	LogRedactPatterns []string
 
-	// What to collect beyond the built-in profiles (see package collector).
-	CollectExclude    []string // wire kinds, e.g. ReplicaSet
-	CollectConfigMaps bool     // ConfigMap metadata and data keys, never values
-	CollectSecrets    bool     // Secret metadata, type and data keys, never values
-	CollectHelm       bool     // Helm release Secrets (owner=helm), metadata only
-	HelmHistory       bool     // helm_history: decode release Secrets on request
-	CollectRBAC       bool     // Roles, ClusterRoles and bindings (rules and subjects)
-	CollectExtra      []string // group/resource, metadata only
+	// ConfigMap, Secret and Helm release collection is metadata and keys, never values.
+	CollectExclude    []string
+	CollectConfigMaps bool
+	CollectSecrets    bool
+	CollectHelm       bool
+	HelmHistory       bool
+	CollectRBAC       bool
+	CollectExtra      []string
 
 	MetricsInterval time.Duration
 	HealthAddr      string
@@ -109,7 +108,7 @@ func Load() (*Config, error) {
 		CollectExtra:           splitList(os.Getenv("COLLECT_EXTRA")),
 	}
 
-	// Prefer a mounted file so the token never shows up in `kubectl describe`.
+	// A mounted file keeps the token out of `kubectl describe`.
 	c.JoinToken = os.Getenv("JOIN_TOKEN")
 	if f := os.Getenv("JOIN_TOKEN_FILE"); f != "" {
 		if b, err := os.ReadFile(f); err == nil {
@@ -203,8 +202,7 @@ func splitList(s string) []string {
 	return out
 }
 
-// lines splits on newlines, dropping blank lines: for values, like
-// regexps, that may contain commas.
+// lines splits on newlines, for values such as regexps that may contain commas.
 func lines(v string) []string {
 	var out []string
 	for _, l := range strings.Split(v, "\n") {

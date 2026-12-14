@@ -26,21 +26,18 @@ import (
 	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
-// ChartFetcher downloads a chart archive the control plane pinned, and
-// checks it against its digest.
+// ChartFetcher downloads a chart and checks it against the approved digest.
 type ChartFetcher interface {
 	Fetch(ctx context.Context, params map[string]string) ([]byte, error)
 }
 
-// HelmCredential is a private chart repository's login, from the agent's
-// own credentials file: credentials never travel in commands.
+// HelmCredential comes from the agent's own file; credentials never travel in commands.
 type HelmCredential struct {
 	URLPrefix string `json:"urlPrefix"`
 	Username  string `json:"username"`
 	Password  string `json:"password"`
 }
 
-// LoadHelmCredentials reads the credentials file (absent: none).
 func LoadHelmCredentials(path string) ([]HelmCredential, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) || path == "" {
@@ -56,25 +53,25 @@ func LoadHelmCredentials(path string) ([]HelmCredential, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	for i, c := range f.Repositories {
-		if u, err := url.Parse(c.URLPrefix); err != nil || u.Scheme != "https" || u.Host == "" {
-			return nil, fmt.Errorf("%s: repositories[%d].urlPrefix must be an https URL", path, i)
+		u, err := url.Parse(c.URLPrefix)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return nil, fmt.Errorf("%s: repositories[%d].urlPrefix must be an https URL without credentials, query or fragment", path, i)
 		}
 	}
 	return f.Repositories, nil
 }
 
-// HTTPChartFetcher fetches from https chart repositories and OCI
-// registries. It refuses addresses inside the cluster's network (a signed
-// command must not become a way to probe it) unless the host is one of
-// AllowedHosts, which also limits where charts may come from when set.
+// HTTPChartFetcher fetches from https repositories and OCI registries. It
+// refuses non-public addresses, so a command cannot probe the cluster network,
+// unless the host is in AllowedHosts, which also restricts sources when set.
 type HTTPChartFetcher struct {
 	AllowedHosts   []string
 	MaxBytes       int64
 	Credentials    []HelmCredential
-	RegistryConfig string // docker config.json for OCI registries
+	RegistryConfig string
 	Timeout        time.Duration
 
-	tlsConfig *tls.Config // tests: trust a test server
+	tlsConfig *tls.Config
 }
 
 func (f *HTTPChartFetcher) Fetch(ctx context.Context, params map[string]string) ([]byte, error) {
@@ -120,11 +117,9 @@ func (f *HTTPChartFetcher) hostAllowed(host string) error {
 	return nil
 }
 
-// client is an HTTP client whose every connection (redirects and token
-// endpoints included) goes to a public address, or to an allowed host.
+// client dials only public addresses or allowed hosts, redirects included.
+// A configured proxy is the operator's own and is allowed.
 func (f *HTTPChartFetcher) client() *http.Client {
-	// The proxy, when there is one, is dialled instead of the chart's
-	// host: it is the operator's own, and applies its own policy.
 	proxies := proxyHosts()
 	allowed := func(host string) bool {
 		return slices.Contains(f.AllowedHosts, strings.ToLower(host)) || slices.Contains(proxies, strings.ToLower(host))
@@ -157,6 +152,9 @@ func (f *HTTPChartFetcher) client() *http.Client {
 			if req.URL.Scheme != "https" {
 				return errors.New("redirected to a non-https URL")
 			}
+			if !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
+				req.Header.Del("Authorization")
+			}
 			return f.hostAllowed(req.URL.Hostname())
 		},
 	}
@@ -172,20 +170,63 @@ func proxyHosts() []string {
 	return out
 }
 
-// publicAddress refuses loopback, private, link-local (cloud metadata),
-// shared (CGNAT), unspecified and multicast addresses.
+// nonPublicRanges are special-purpose ranges the netip predicates miss.
+var nonPublicRanges = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"), // CGNAT
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+}
+
+// IPv6 ranges that carry an IPv4 address and can be routed to it.
+var (
+	nat64WellKnown = netip.MustParsePrefix("64:ff9b::/96")
+	nat64Local     = netip.MustParsePrefix("64:ff9b:1::/48")
+	sixToFour      = netip.MustParsePrefix("2002::/16")
+)
+
+// publicAddress refuses anything that is not a public unicast address,
+// including cloud metadata (link-local) and IPv4 embedded in NAT64/6to4.
 func publicAddress(address string) error {
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return err
 	}
 	a := ap.Addr().Unmap()
-	cgnat := netip.MustParsePrefix("100.64.0.0/10")
-	if a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() ||
-		a.IsUnspecified() || a.IsMulticast() || a.IsInterfaceLocalMulticast() || cgnat.Contains(a) {
+	if !isPublic(a) {
 		return fmt.Errorf("refusing to fetch a chart from %s: not a public address (list the host in HELM_CHART_HOSTS to allow it)", a)
 	}
 	return nil
+}
+
+func isPublic(a netip.Addr) bool {
+	if a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() ||
+		a.IsUnspecified() || a.IsMulticast() || a.IsInterfaceLocalMulticast() {
+		return false
+	}
+	for _, p := range nonPublicRanges {
+		if p.Contains(a) {
+			return false
+		}
+	}
+	if v4, ok := embeddedIPv4(a); ok {
+		return isPublic(v4)
+	}
+	return true
+}
+
+func embeddedIPv4(a netip.Addr) (netip.Addr, bool) {
+	b := a.As16()
+	switch {
+	case !a.Is6():
+		return netip.Addr{}, false
+	case nat64WellKnown.Contains(a), nat64Local.Contains(a):
+		return netip.AddrFrom4([4]byte(b[12:16])), true
+	case sixToFour.Contains(a):
+		return netip.AddrFrom4([4]byte(b[2:6])), true
+	}
+	return netip.Addr{}, false
 }
 
 func (f *HTTPChartFetcher) fetchRepo(ctx context.Context, raw string, max int64) ([]byte, error) {
@@ -218,15 +259,34 @@ func (f *HTTPChartFetcher) fetchRepo(ctx context.Context, raw string, max int64)
 	return data, nil
 }
 
-// credentialFor is the longest matching prefix's credential.
+// credentialFor returns the credential with the longest prefix matching
+// raw on scheme, exact host and whole path segments, so a prefix of
+// https://charts.example.com never matches https://charts.example.com.evil.net.
 func (f *HTTPChartFetcher) credentialFor(raw string) *HelmCredential {
+	target, err := url.Parse(raw)
+	if err != nil {
+		return nil
+	}
 	var best *HelmCredential
+	bestLen := -1
 	for i, c := range f.Credentials {
-		if strings.HasPrefix(raw, c.URLPrefix) && (best == nil || len(c.URLPrefix) > len(best.URLPrefix)) {
-			best = &f.Credentials[i]
+		prefix, err := url.Parse(c.URLPrefix)
+		if err != nil || !urlUnder(target, prefix) {
+			continue
+		}
+		if l := len(prefix.Path); l > bestLen {
+			best, bestLen = &f.Credentials[i], l
 		}
 	}
 	return best
+}
+
+func urlUnder(target, prefix *url.URL) bool {
+	if !strings.EqualFold(target.Scheme, prefix.Scheme) || !strings.EqualFold(target.Host, prefix.Host) || target.User != nil {
+		return false
+	}
+	dir := strings.TrimSuffix(prefix.Path, "/")
+	return target.Path == dir || strings.HasPrefix(target.Path, dir+"/")
 }
 
 func (f *HTTPChartFetcher) fetchOCI(ctx context.Context, ref, layerDigest string, max int64) ([]byte, error) {

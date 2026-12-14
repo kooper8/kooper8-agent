@@ -18,9 +18,7 @@ const (
 	keyKey  = "tls.key"
 )
 
-// SecretStore keeps credentials in one Secret in the agent's namespace. The
-// Helm chart pre-creates the Secret and grants get/update on that single
-// resourceName only, so the agent cannot read any other Secret.
+// SecretStore keeps credentials in one Secret; RBAC grants get/update on that name only.
 type SecretStore struct {
 	Client    kubernetes.Interface
 	Namespace string
@@ -63,7 +61,7 @@ func (s *SecretStore) Save(ctx context.Context, certPEM, keyPEM []byte) error {
 	return err
 }
 
-// DirStore keeps credentials as tls.crt/tls.key in a directory (local dev).
+// DirStore keeps credentials in a directory, for local development.
 type DirStore struct{ Dir string }
 
 func (d DirStore) Load(context.Context) ([]byte, []byte, error) {
@@ -82,8 +80,11 @@ func (d DirStore) Save(_ context.Context, certPEM, keyPEM []byte) error {
 	if err := os.MkdirAll(d.Dir, 0o700); err != nil {
 		return err
 	}
-	// Write the key first: a crash between the two leaves a cert/key
-	// mismatch, which Load's caller detects and recovers from by enrolling.
+	// MkdirAll leaves an existing directory's mode alone.
+	if err := os.Chmod(d.Dir, 0o700); err != nil {
+		return err
+	}
+	// Key first: a crash in between leaves a mismatched pair, which Init re-enrolls.
 	for _, f := range []struct {
 		name string
 		data []byte

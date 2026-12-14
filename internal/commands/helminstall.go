@@ -37,8 +37,7 @@ import (
 	"github.com/oper8-live/oper8-protocol/redact"
 )
 
-// helmSlot lets one Helm operation run at a time: a chart and its render
-// are held in memory, and two installs racing on one release help no one.
+// helmSlot allows one Helm operation at a time: charts are held in memory.
 var helmSlot = make(chan struct{}, 1)
 
 func acquireHelm() (func(), error) {
@@ -50,17 +49,14 @@ func acquireHelm() (func(), error) {
 	}
 }
 
-// crdDefined marks an object whose kind only the chart's own CRDs define:
-// it cannot be dry-run before they are installed.
+// crdDefined marks a kind only the chart's CRDs define, which cannot be dry-run yet.
 const crdDefined = "its kind comes with the chart's CRDs; the API server checks it at install"
 
-// releaseObject is one object of a rendered release.
 type releaseObject struct {
 	protocol.HelmPlannedObject
 	obj *unstructured.Unstructured
 	gvr schema.GroupVersionResource
-	// fatal: the cluster cannot take it (no such kind, and the chart does
-	// not define it).
+	// fatal: the cluster has no such kind and the chart does not define it.
 	fatal bool
 }
 
@@ -84,7 +80,6 @@ func helmInstall(ctx context.Context, _ kubernetes.Interface, p *protocol.Comman
 		return "", err
 	}
 
-	// The release must not exist: v1 installs, it does not upgrade.
 	hist, err := env.cfg.Releases.History(p.Name)
 	switch {
 	case err != nil && !errors.Is(err, driver.ErrReleaseNotFound):
@@ -142,12 +137,11 @@ func helmInstall(ctx context.Context, _ kubernetes.Interface, p *protocol.Comman
 		return marshal(res)
 	}
 
-	// What runs is what was approved: the same set of objects.
 	if want := p.Params[protocol.HelmExpectObjects]; want != "" && want != report.ObjectsDigest {
 		return "", fmt.Errorf("%s: the chart renders different objects than were approved; preflight again", protocol.PreconditionFailed)
 	}
 	report.Objects, report.Truncated = planned(objs)
-	// A fresh copy: rendering processes the chart's dependencies in place.
+	// Rendering mutates the chart, so install from a fresh copy.
 	ch, err = loadChart(data, p.Params)
 	if err != nil {
 		return "", err
@@ -157,6 +151,7 @@ func helmInstall(ctx context.Context, _ kubernetes.Interface, p *protocol.Comman
 	in.ReleaseName, in.Namespace = p.Name, p.Namespace
 	in.SkipCRDs, in.DisableHooks = skipCRDs, p.Params[protocol.HelmDisableHooks] == "true"
 	in.Wait, in.Timeout = false, helmTimeout(ctx)
+	in.PostRenderer = scopeCheck{env: env, policy: e.Policy, namespace: p.Namespace, crdKinds: crdKinds}
 	in.Description = "Install by oper8"
 	if id := planID(p.Plan); id != "" {
 		in.Labels = map[string]string{"oper8.dev/plan": id}
@@ -220,7 +215,6 @@ func helmUninstall(ctx context.Context, _ kubernetes.Interface, p *protocol.Comm
 	before := releaseSummary(p.Namespace, p.Name, ch, "", last)
 
 	if p.DryRun {
-		// Deleting as the person: RBAC answers now, not halfway through.
 		dryRunDeletes(ctx, env, objs, e.redactor())
 		report.Objects, report.Truncated = planned(objs)
 		if err := refused(objs, actorName(e.actorFor(p))); err != nil {
@@ -258,14 +252,13 @@ func marshal(v any) (string, error) {
 	return string(b), err
 }
 
-// planID is the plan's ID from the command's "id:hash".
+// planID returns the id from a plan's "id:hash".
 func planID(plan string) string {
 	id, _, _ := strings.Cut(plan, ":")
 	return id
 }
 
-// helmTimeout is what is left of the command's time, less a margin to
-// answer in.
+// helmTimeout leaves 5s of the command's deadline to send the answer.
 func helmTimeout(ctx context.Context) time.Duration {
 	d := 60 * time.Second
 	if dl, ok := ctx.Deadline(); ok {
@@ -274,7 +267,6 @@ func helmTimeout(ctx context.Context) time.Duration {
 	return max(d, 5*time.Second)
 }
 
-// loadChart loads an archive and checks it is the chart that was asked for.
 func loadChart(data []byte, params map[string]string) (*chart.Chart, error) {
 	ch, err := loader.LoadArchive(bytes.NewReader(data))
 	if err != nil {
@@ -291,10 +283,8 @@ func loadChart(data []byte, params map[string]string) (*chart.Chart, error) {
 	return ch, nil
 }
 
-// renderChart renders the chart without the API server (as `helm template`
-// does), for the cluster's version and APIs: a chart that uses kinds its
-// own CRDs define renders even though they are not installed yet. Its
-// `lookup` calls find nothing, as on a first install.
+// renderChart renders like `helm template`, so kinds from the chart's own CRDs
+// render before they are installed; `lookup` finds nothing.
 func renderChart(ctx context.Context, env *helmEnv, ch *chart.Chart, p *protocol.CommandPayload) (*release.Release, error) {
 	kv, vs, err := env.caps()
 	if err != nil {
@@ -324,11 +314,10 @@ func renderChart(ctx context.Context, env *helmEnv, ch *chart.Chart, p *protocol
 	return rel, nil
 }
 
-// chartCRDs are the CRDs the chart (and its subcharts) installs: their
-// names, and the group/kinds they define with their scope.
+// chartCRDs returns the CRD names a chart installs and, per kind, whether it is cluster-scoped.
 func chartCRDs(ch *chart.Chart) ([]string, map[schema.GroupKind]bool) {
 	var names []string
-	kinds := map[schema.GroupKind]bool{} // value: cluster-scoped
+	kinds := map[schema.GroupKind]bool{}
 	for _, c := range ch.CRDObjects() {
 		for _, doc := range releaseutil.SplitManifests(string(c.File.Data)) {
 			var crd struct {
@@ -354,8 +343,7 @@ func chartCRDs(ch *chart.Chart) ([]string, map[schema.GroupKind]bool) {
 	return names, kinds
 }
 
-// releaseObjects decodes the release's objects (hooks included) and finds
-// each one's resource and scope.
+// releaseObjects decodes a release's objects, hooks included, with their resource and scope.
 func releaseObjects(env *helmEnv, rel *release.Release, crdKinds map[schema.GroupKind]bool, namespace string) ([]releaseObject, error) {
 	var out []releaseObject
 	add := func(manifest, hook string) error {
@@ -410,7 +398,6 @@ func releaseObjects(env *helmEnv, rel *release.Release, crdKinds map[schema.Grou
 	return out, nil
 }
 
-// sortedDocs splits a manifest in its documents' order.
 func sortedDocs(manifest string) []string {
 	m := releaseutil.SplitManifests(manifest)
 	keys := make([]string, 0, len(m))
@@ -426,9 +413,8 @@ func sortedDocs(manifest string) []string {
 	return out
 }
 
-// checkHelmScope keeps an install inside its namespace: every namespaced
-// object in the release's namespace, and nothing cluster-wide unless the
-// install allows it. The person's RBAC applies on top.
+// checkHelmScope keeps every object in the release's namespace, and refuses
+// cluster-scoped objects unless allowed. The person's RBAC applies on top.
 func checkHelmScope(objs []releaseObject, crds []string, pol Policy, namespace string) error {
 	for _, o := range objs {
 		if o.fatal {
@@ -447,7 +433,6 @@ func checkHelmScope(objs []releaseObject, crds []string, pol Policy, namespace s
 	return nil
 }
 
-// objectsDigest identifies a release's set of objects.
 func objectsDigest(objs []releaseObject) string {
 	lines := make([]string, 0, len(objs))
 	for _, o := range objs {
@@ -476,12 +461,11 @@ func (o *releaseObject) client(dyn dynamic.Interface) dynamic.ResourceInterface 
 	return dyn.Resource(o.gvr).Namespace(o.Namespace)
 }
 
-// dryRunObjects creates every object with a server-side dry run, as the
-// person: RBAC, admission and validation answer for each.
+// dryRunObjects dry-runs each create as the person: RBAC, admission and validation answer.
 func dryRunObjects(ctx context.Context, env *helmEnv, objs []releaseObject, r *redact.Redactor) {
 	each(objs, func(o *releaseObject) {
 		if o.gvr.Resource == "" {
-			return // crdDefined or fatal
+			return
 		}
 		_, err := o.client(env.dyn).Create(ctx, o.obj.DeepCopy(), metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}, FieldManager: "helm"})
 		switch {
@@ -495,12 +479,10 @@ func dryRunObjects(ctx context.Context, env *helmEnv, objs []releaseObject, r *r
 	})
 }
 
-// dryRunDeletes deletes every object with a server-side dry run, as the
-// person.
 func dryRunDeletes(ctx context.Context, env *helmEnv, objs []releaseObject, r *redact.Redactor) {
 	each(objs, func(o *releaseObject) {
 		if o.gvr.Resource == "" {
-			o.Error, o.fatal = "", false // its kind is gone: nothing to delete
+			o.Error, o.fatal = "", false
 			return
 		}
 		err := o.client(env.dyn).Delete(ctx, o.Name, metav1.DeleteOptions{DryRun: []string{metav1.DryRunAll}})
@@ -508,14 +490,12 @@ func dryRunDeletes(ctx context.Context, env *helmEnv, objs []releaseObject, r *r
 		case err == nil:
 			o.Verified = true
 		case apierrors.IsNotFound(err):
-			// Gone already: Helm skips it.
 		default:
 			o.Error = scrub(r, err.Error())
 		}
 	})
 }
 
-// each runs f over the objects, eight at a time.
 func each(objs []releaseObject, f func(*releaseObject)) {
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 8)
@@ -530,8 +510,6 @@ func each(objs []releaseObject, f func(*releaseObject)) {
 	wg.Wait()
 }
 
-// refused fails a dry run that found an object the install or uninstall
-// cannot take.
 func refused(objs []releaseObject, actor string) error {
 	var bad []string
 	for _, o := range objs {
@@ -554,7 +532,6 @@ func refused(objs []releaseObject, actor string) error {
 	return fmt.Errorf("%s refused %d object(s): %s%s", who, len(bad), strings.Join(bad, "; "), more)
 }
 
-// notes is the chart's NOTES.txt, redacted and bounded.
 func notes(e *Executor, rel *release.Release) string {
 	if rel.Info == nil || rel.Info.Notes == "" {
 		return ""
@@ -566,8 +543,7 @@ func notes(e *Executor, rel *release.Release) string {
 	return n
 }
 
-// releaseSummary is a release as plans compare it before and after (rel
-// nil: about to be installed).
+// releaseSummary describes a release for plans; nil rel means about to be installed.
 func releaseSummary(namespace, name string, ch *chart.Chart, digest string, rel *release.Release) json.RawMessage {
 	s := map[string]any{"namespace": namespace, "name": name, "release": name}
 	if ch != nil && ch.Metadata != nil {
@@ -588,7 +564,6 @@ func releaseSummary(namespace, name string, ch *chart.Chart, digest string, rel 
 	return b
 }
 
-// scrub redacts s.
 func scrub(r *redact.Redactor, s string) string {
 	out, _ := r.Text(s)
 	return out
@@ -599,7 +574,6 @@ var (
 	defaultRedactor     *redact.Redactor
 )
 
-// redactor is the agent's redactor, or the built-in rules when it has none.
 func (e *Executor) redactor() *redact.Redactor {
 	if e.Redactor != nil {
 		return e.Redactor

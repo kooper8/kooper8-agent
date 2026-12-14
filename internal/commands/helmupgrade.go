@@ -29,7 +29,6 @@ import (
 	"github.com/oper8-live/oper8-protocol/redact"
 )
 
-// maxValuesChanged bounds HelmReport.ValuesChanged.
 const maxValuesChanged = 100
 
 func helmUpgrade(ctx context.Context, _ kubernetes.Interface, p *protocol.CommandPayload, e *Executor) (string, error) {
@@ -66,8 +65,7 @@ func helmUpgrade(ctx context.Context, _ kubernetes.Interface, p *protocol.Comman
 	if last.Info != nil && last.Info.Status.IsPending() {
 		return "", fmt.Errorf("release %s/%s is %s: another Helm operation is in progress", p.Namespace, p.Name, last.Info.Status)
 	}
-	// The release an upgrade starts from, as Helm picks it: the deployed
-	// one, else a failed or superseded last one.
+	// Helm upgrades from the deployed release, else the last one.
 	current := last
 	if last.Info == nil || last.Info.Status != release.StatusDeployed {
 		if d, err := env.cfg.Releases.Deployed(p.Name); err == nil {
@@ -75,8 +73,7 @@ func helmUpgrade(ctx context.Context, _ kubernetes.Interface, p *protocol.Comman
 		}
 	}
 
-	// The chart: a new one, fetched and checked, or the release's own. Each
-	// use gets a fresh copy: rendering changes a chart in place.
+	// Rendering mutates a chart, so each use loads a fresh copy.
 	var data []byte
 	if newChart {
 		if data, err = e.Charts.Fetch(ctx, p.Params); err != nil {
@@ -140,7 +137,6 @@ func helmUpgrade(ctx context.Context, _ kubernetes.Interface, p *protocol.Comman
 		})
 	}
 
-	// What runs is what was approved: the same changes to the same objects.
 	if want := p.Params[protocol.HelmExpectObjects]; want != "" && want != report.ObjectsDigest {
 		return "", fmt.Errorf("%s: the upgrade renders different objects than were approved; preflight again", protocol.PreconditionFailed)
 	}
@@ -152,6 +148,7 @@ func helmUpgrade(ctx context.Context, _ kubernetes.Interface, p *protocol.Comman
 	up.Namespace, up.DisableHooks = p.Namespace, disableHooks
 	setValuesMode(up, reuse)
 	up.Wait, up.Timeout = false, helmTimeout(ctx)
+	up.PostRenderer = scopeCheck{env: env, policy: e.Policy, namespace: p.Namespace}
 	up.Description = "Upgrade by oper8"
 	if id := planID(p.Plan); id != "" {
 		up.Labels = map[string]string{"oper8.dev/plan": id}
@@ -169,8 +166,7 @@ func helmUpgrade(ctx context.Context, _ kubernetes.Interface, p *protocol.Comman
 	})
 }
 
-// setValuesMode: reuse merges the new values over the release's current
-// ones, on the new chart's defaults; otherwise the new values replace them.
+// setValuesMode either merges new values over the current ones or replaces them.
 func setValuesMode(up *action.Upgrade, reuse bool) {
 	up.ResetThenReuseValues, up.ResetValues = reuse, !reuse
 }
@@ -189,10 +185,8 @@ func upgradeMessage(verb string, p *protocol.CommandPayload, current *release.Re
 		n[protocol.HelmChangeCreate], n[protocol.HelmChangeUpdate], n[protocol.HelmChangeDelete])
 }
 
-// renderUpgrade renders the upgrade without the API server: Helm's own
-// upgrade, as a client-side dry run, over an in-memory copy of the
-// release, for the cluster's version and APIs. Its `lookup` calls find
-// nothing.
+// renderUpgrade runs Helm's upgrade as a client-side dry run over an in-memory
+// copy of the release; `lookup` finds nothing.
 func renderUpgrade(ctx context.Context, env *helmEnv, last, current *release.Release, ch *chart.Chart, vals map[string]any,
 	namespace string, reuse, disableHooks bool) (*release.Release, error) {
 	kv, vs, err := env.caps()
@@ -225,10 +219,8 @@ func renderUpgrade(ctx context.Context, env *helmEnv, last, current *release.Rel
 	return rel, nil
 }
 
-// upgradeObjects are the upgrade's changes: each object it renders (to
-// create, or to update when the release has it already), and each object
-// the release has that it no longer renders (to delete, unless Helm keeps
-// it). Hooks run on their own terms and are listed without a change.
+// upgradeObjects classifies each object as create, update or delete
+// (unless kept by resource-policy). Hooks carry no change.
 func upgradeObjects(env *helmEnv, current, rel *release.Release, namespace string) ([]releaseObject, error) {
 	next, err := releaseObjects(env, rel, nil, namespace)
 	if err != nil {
@@ -260,7 +252,7 @@ func upgradeObjects(env *helmEnv, current, rel *release.Release, namespace strin
 		if kept[objectKey(&o)] || o.obj.GetAnnotations()["helm.sh/resource-policy"] == "keep" {
 			continue
 		}
-		o.Change, o.Error, o.fatal = protocol.HelmChangeDelete, "", false // a kind that is gone has nothing to delete
+		o.Change, o.Error, o.fatal = protocol.HelmChangeDelete, "", false
 		next = append(next, o)
 	}
 	return next, nil
@@ -270,8 +262,7 @@ func objectKey(o *releaseObject) string {
 	return strings.Join([]string{o.obj.GroupVersionKind().Group, o.Kind, o.Namespace, o.Name}, "|")
 }
 
-// upgradeDigest identifies an upgrade's changes (objectsDigest, with what
-// happens to each).
+// upgradeDigest is objectsDigest including each object's change.
 func upgradeDigest(objs []releaseObject) string {
 	lines := make([]string, 0, len(objs))
 	for _, o := range objs {
@@ -282,11 +273,8 @@ func upgradeDigest(objs []releaseObject) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// dryRunUpgrade dry-runs each change server-side, as the person: a create,
-// a merge patch of the rendered object (Helm patches what it keeps), or a
-// delete. An object to create that exists already is adopted when it
-// carries this release's ownership annotations, as Helm does; otherwise
-// the upgrade would fail on it.
+// dryRunUpgrade dry-runs each change as the person. An existing object is
+// adopted only if it carries this release's ownership annotations, as Helm does.
 func dryRunUpgrade(ctx context.Context, env *helmEnv, objs []releaseObject, name, namespace string, r *redact.Redactor) {
 	dry := []string{metav1.DryRunAll}
 	patch := func(o *releaseObject) error {
@@ -303,18 +291,18 @@ func dryRunUpgrade(ctx context.Context, env *helmEnv, objs []releaseObject, name
 	}
 	each(objs, func(o *releaseObject) {
 		if o.gvr.Resource == "" || o.Hook != "" {
-			return // a kind that is gone (delete), or a hook
+			return
 		}
 		var err error
 		switch o.Change {
 		case protocol.HelmChangeDelete:
 			err = o.client(env.dyn).Delete(ctx, o.Name, metav1.DeleteOptions{DryRun: dry})
 			if apierrors.IsNotFound(err) {
-				err = nil // gone already: Helm skips it
+				err = nil
 			}
 		case protocol.HelmChangeUpdate:
 			if err = patch(o); apierrors.IsNotFound(err) {
-				err = create(o) // deleted by hand: Helm creates it again
+				err = create(o)
 			}
 		default:
 			err = create(o)
@@ -339,8 +327,6 @@ func dryRunUpgrade(ctx context.Context, env *helmEnv, objs []releaseObject, name
 	})
 }
 
-// valuesChanged are the dotted paths of the user-supplied values that
-// differ between two releases' configs, sorted and bounded.
 func valuesChanged(before, after map[string]any) []string {
 	a, b := map[string]any{}, map[string]any{}
 	flatten("", before, a)
@@ -377,8 +363,7 @@ func flatten(prefix string, m map[string]any, out map[string]any) {
 	}
 }
 
-// norm makes values from JSON (json.Number) and from a release (float64,
-// int) compare by what they say.
+// norm makes json.Number, float64 and int values compare equal.
 func norm(v any) any {
 	b, err := json.Marshal(v)
 	if err != nil {

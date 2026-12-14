@@ -16,14 +16,13 @@ import (
 	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
-// deprecatedLine matches one sample of the API server's metric, e.g.
-// apiserver_requested_deprecated_apis{group="flowcontrol.apiserver.k8s.io",removed_release="1.32",resource="flowschemas",subresource="",version="v1beta3"} 1
+// deprecatedLine matches e.g.
+// apiserver_requested_deprecated_apis{group="x",resource="y",version="v1beta1",removed_release="1.32"} 1
 var (
 	deprecatedLine = regexp.MustCompile(`^apiserver_requested_deprecated_apis\{([^}]*)\}\s+(\S+)`)
 	labelPair      = regexp.MustCompile(`(\w+)="((?:[^"\\]|\\.)*)"`)
 )
 
-// maxMetricsBytes bounds what the agent reads from /metrics.
 const maxMetricsBytes = 32 << 20
 
 func apiUsage(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPayload, _ *Executor) (string, error) {
@@ -60,7 +59,7 @@ func apiUsage(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPa
 	return string(b), err
 }
 
-// parseDeprecated reads the samples set to 1 (requested since start).
+// parseDeprecated returns the APIs requested since the API server started.
 func parseDeprecated(metrics []byte) []protocol.DeprecatedAPI {
 	out := []protocol.DeprecatedAPI{}
 	seen := map[string]bool{}

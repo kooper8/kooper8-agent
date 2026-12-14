@@ -18,7 +18,7 @@ import (
 
 const (
 	vulnReportsPath = "/apis/aquasecurity.github.io/v1alpha1/vulnerabilityreports"
-	// Bounds on one answer: the gateway takes 16 MiB a message.
+	// The gateway accepts up to 16 MiB per message.
 	maxVulnReports      = 5000
 	maxVulnsPerReport   = 1000
 	maxVulnOutputBytes  = 10 << 20
@@ -26,7 +26,6 @@ const (
 	vulnReportsPageSize = 200
 )
 
-// trivyReport is the part of a VulnerabilityReport the agent reads.
 type trivyReport struct {
 	Metadata struct {
 		Namespace string            `json:"namespace"`
@@ -107,7 +106,6 @@ func vulnReports(ctx context.Context, c kubernetes.Interface, p *protocol.Comman
 	return string(b), err
 }
 
-// readVulnReports pages through the reports and summarizes them.
 func readVulnReports(get func(cont string) ([]byte, error), min string) (protocol.VulnReports, error) {
 	out := protocol.VulnReports{Reports: []protocol.VulnReport{}}
 	cont, size := "", 0
@@ -119,8 +117,7 @@ func readVulnReports(get func(cont string) ([]byte, error), min string) (protoco
 			out.Code = protocol.VulnNoScanner
 			return out, nil
 		case apierrors.IsForbidden(err):
-			// The API server checks RBAC before it looks the resource up, so
-			// this also hides a missing Trivy Operator.
+			// RBAC is checked first, so this also covers a missing Trivy Operator.
 			out.Reason = "the agent is not allowed to list VulnerabilityReports: upgrade its Helm release with collect.vulnerabilityReports=true, and install Trivy Operator if it is not installed"
 			out.Code = protocol.VulnForbidden
 			return out, nil
@@ -140,7 +137,6 @@ func readVulnReports(get func(cont string) ([]byte, error), min string) (protoco
 			vr := summarizeVulnReport(r, min)
 			b, _ := json.Marshal(vr)
 			if size+len(b) > maxVulnOutputBytes {
-				// Keep the report and its counts, without the findings.
 				vr.Omitted += len(vr.Vulnerabilities)
 				vr.Vulnerabilities = []protocol.Vuln{}
 				out.Truncated = true

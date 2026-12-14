@@ -17,19 +17,14 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 )
 
-// Wire shapes for the collected kinds. Same rules as sanitize.go:
-// every field is an explicit choice, and none may carry a value from a
-// Secret, a ConfigMap, an env var or an annotation outside the allowlist.
+// Wire shapes: no field may carry a Secret, ConfigMap or env value, or an
+// annotation outside the allowlist.
 
-// Metadata is the summary of metadata-only kinds: custom resources and
-// Helm's release Secrets. Their content is never read: the agent watches
-// them through the metadata API, so the API server does not send it.
+// Metadata summarizes metadata-only kinds, whose content is never received.
 type Metadata struct {
 	ObjectMeta
 }
 
-// ConfigMap: the data's keys, never a value (pruneConfigMap drops them
-// before the cache). The same rule as Helm history's ConfigMap diffs.
 type ConfigMap struct {
 	ObjectMeta
 	Keys       []string `json:"keys"`
@@ -37,7 +32,6 @@ type ConfigMap struct {
 	Immutable  bool     `json:"immutable,omitempty"`
 }
 
-// Secret: its type and the data's keys, never a value.
 type Secret struct {
 	ObjectMeta
 	Type      string   `json:"type"`
@@ -202,8 +196,6 @@ type StorageClass struct {
 	Default        bool   `json:"default,omitempty"`
 }
 
-// ---- helpers ----
-
 func images(t corev1.PodTemplateSpec) []string {
 	var out []string
 	for _, c := range t.Spec.Containers {
@@ -249,16 +241,11 @@ func deref[T any](p *T) T {
 	return *p
 }
 
-// ---- summaries ----
-
 func SanitizeMetadata(m *metav1.PartialObjectMetadata) Metadata {
 	return Metadata{ObjectMeta: sanitizeMeta(m)}
 }
 
-// HelmRevision is one stored revision of a Helm release: a Secret with
-// label owner=helm, read through the metadata API. Helm's labels carry
-// the release, revision and status; the encoded release (chart, values,
-// rendered manifest) is in the Secret's data, which is never read.
+// HelmRevision is read from a release Secret's labels; its data is never read.
 type HelmRevision struct {
 	ObjectMeta
 	Release   string     `json:"release"`
@@ -278,7 +265,7 @@ func SanitizeHelmRevision(m *metav1.PartialObjectMetadata) HelmRevision {
 	return out
 }
 
-// sortedKeys returns m's keys in order: the wire must not churn on map order.
+// sortedKeys keeps the wire stable across map iteration order.
 func sortedKeys[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
