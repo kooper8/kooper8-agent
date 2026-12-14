@@ -121,6 +121,15 @@ func (v *Verifier) Verify(sc protocol.SignedCommand) (*protocol.CommandPayload, 
 	return &p, nil
 }
 
+// KeyIDs returns the protocol.KeyID of each key, in order.
+func KeyIDs(keys []ed25519.PublicKey) []string {
+	ids := make([]string, len(keys))
+	for i, k := range keys {
+		ids[i] = protocol.KeyID(k)
+	}
+	return ids
+}
+
 func (v *Verifier) signatureValid(payload, sig []byte) bool {
 	for _, k := range v.pubKeys {
 		if ed25519.Verify(k, payload, sig) {

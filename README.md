@@ -200,7 +200,7 @@ The agent reads all of its settings from the environment (`internal/config/confi
 | `CLUSTER_ID` | **required** | `clusterId` | The cluster's identity. DNS-1123 label (lowercase letters, digits, `-`, at most 63 chars). Must match the cluster the join token was created for and the CN of the agent's certificate |
 | `BACKEND_URL` | **required** | `backend.url` | Agent gateway websocket, e.g. `wss://gateway.example.com/agent`. Must start with `wss://` |
 | `BACKEND_CA_FILE` | `/etc/agent/tls/backend-ca.crt` | `backend.caBundle` (mounted at `/etc/agent/trust/backend-ca.crt`) | PEM CA the agent pins for the gateway and enrollment endpoints. System roots are not trusted |
-| `COMMAND_PUBKEY_FILE` | `/etc/agent/signing/command-pub.pem` | `commandSigning.publicKeys` (mounted at `/etc/agent/trust/command-pub.pem`) | PEM Ed25519 public key(s) commands must be signed with. Several keys are allowed, for rotation |
+| `COMMAND_PUBKEY_FILE` | `/etc/agent/signing/command-pub.pem` | `commandSigning.publicKeys` (mounted at `/etc/agent/trust/command-pub.pem`) | PEM Ed25519 public key(s) commands must be signed with. Several keys are allowed, for rotation. Their key IDs are reported in the hello, so the control plane can tell when every cluster trusts a new key |
 | `HTTPS_PROXY` / `NO_PROXY` | unset | `proxy.httpsProxy` / `proxy.noProxy` | Corporate egress proxy (HTTP CONNECT), used for the gateway and enrollment. A TLS-intercepting proxy breaks mutual TLS |
 | `KUBECONFIG` | standard kubeconfig loading | — | Out of cluster only. In a pod the agent uses its ServiceAccount; outside one it falls back to `KUBECONFIG` (or `~/.kube/config`) and the current context |
 

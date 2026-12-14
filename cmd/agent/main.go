@@ -80,6 +80,10 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// Reported in every hello: the control plane rotates the tenant's key
+	// only once each cluster says it trusts the new one. Keys are read only
+	// at start; the chart restarts the agent when they change.
+	trustedKeyIDs := commands.KeyIDs(keys)
 	redactor, err := redact.New(cfg.LogRedactPatterns)
 	if err != nil {
 		return fmt.Errorf("LOG_REDACT_PATTERNS: %w", err)
@@ -188,6 +192,7 @@ func run(log *slog.Logger) error {
 				Kinds:             col.Kinds(),
 				Tiers:             policy.Tiers(),
 				Features:          []string{protocol.FeatureDryRun},
+				TrustedKeyIds:     trustedKeyIDs,
 			}
 		},
 		OnConnect: col.Snapshot,

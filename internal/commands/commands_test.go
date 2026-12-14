@@ -242,3 +242,14 @@ func TestScaleAndRestartWithImpersonation(t *testing.T) {
 		t.Fatalf("want 4 replicas, got %d", *got.Spec.Replicas)
 	}
 }
+
+// The IDs reported in hello must be the control plane's key IDs, in the
+// order the keys were loaded.
+func TestKeyIDsMatchProtocol(t *testing.T) {
+	a := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey)
+	b, _, _ := ed25519.GenerateKey(rand.Reader)
+	got := KeyIDs([]ed25519.PublicKey{a, b})
+	if len(got) != 2 || got[0] != "139e3940e64b5491" || got[1] != protocol.KeyID(b) {
+		t.Fatalf("KeyIDs = %v", got)
+	}
+}
