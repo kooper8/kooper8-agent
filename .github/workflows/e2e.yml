@@ -1,0 +1,76 @@
+name: e2e
+
+# The control plane's kind end-to-end test against this agent, on every
+# supported Kubernetes minor version: enrollment, the state stream, every
+# signed action, HA failover, replayed, expired and forged commands refused,
+# and impersonation denied without RBAC. The control plane, protocol and CLI
+# are checked out beside it; the matrix is the same as oper8-controlplane's
+# integration workflow (keep them in step).
+on:
+  pull_request:
+    paths: [cmd/**, internal/**, deploy/**, go.mod, go.sum, Dockerfile, .github/workflows/e2e.yml]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: kind end to end (Kubernetes ${{ matrix.k8s }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { k8s: "1.26", kind: v0.25.0, image: "kindest/node:v1.26.15@sha256:c79602a44b4056d7e48dc20f7504350f1e87530fe953428b792def00bc1076dd" }
+          - { k8s: "1.27", kind: v0.25.0, image: "kindest/node:v1.27.16@sha256:2d21a61643eafc439905e18705b8186f3296384750a835ad7a005dceb9546d20" }
+          - { k8s: "1.28", kind: v0.25.0, image: "kindest/node:v1.28.15@sha256:a7c05c7ae043a0b8c818f5a06188bc2c4098f6cb59ca7d1856df00375d839251" }
+          - { k8s: "1.29", kind: v0.27.0, image: "kindest/node:v1.29.14@sha256:8703bd94ee24e51b778d5556ae310c6c0fa67d761fae6379c8e0bb480e6fea29" }
+          - { k8s: "1.30", kind: v0.29.0, image: "kindest/node:v1.30.13@sha256:397209b3d947d154f6641f2d0ce8d473732bd91c87d9575ade99049aa33cd648" }
+          - { k8s: "1.31", kind: v0.31.0, image: "kindest/node:v1.31.14@sha256:6f86cf509dbb42767b6e79debc3f2c32e4ee01386f0489b3b2be24b0a55aac2b" }
+          - { k8s: "1.32", kind: v0.31.0, image: "kindest/node:v1.32.11@sha256:5fc52d52a7b9574015299724bd68f183702956aa4a2116ae75a63cb574b35af8" }
+          - { k8s: "1.33", kind: v0.32.0, image: "kindest/node:v1.33.12@sha256:3f5c8443c620245e4d355cfe09e96a91ead32ceaa569d3f1ca9edf0cb2fe2ff4" }
+          - { k8s: "1.34", kind: v0.33.0, image: "kindest/node:v1.34.11@sha256:44e222ee2132dab25ff87301682f89eb82c7880ea3a1bf543bfe9708fd08d67d" }
+          - { k8s: "1.35", kind: v0.33.0, image: "kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0" }
+          - { k8s: "1.36", kind: v0.33.0, image: "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed" }
+          - { k8s: "1.37", kind: v0.33.0, image: "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5" }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: oper8-agent
+      # OPER8_REPOS_TOKEN: a read token for the private repositories.
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/oper8-controlplane
+          path: oper8-controlplane
+          fetch-depth: 0 # the v1 compatibility check builds the agent-wire-v1 tag
+          token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/oper8-protocol
+          path: oper8-protocol
+          token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/oper8-cli
+          path: oper8-cli
+          token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: oper8-controlplane/controlplane/go.mod
+          cache-dependency-path: oper8-controlplane/controlplane/go.sum
+      - uses: azure/setup-helm@v4
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: kube-agent-e2e
+          version: ${{ matrix.kind }}
+          node_image: ${{ matrix.image }}
+      # components.sh finds the agent, protocol and CLI beside the control plane.
+      - run: oper8-controlplane/scripts/e2e-kind.sh
