@@ -54,8 +54,8 @@ a dry run, the guardrails, approval when required, and signing.
    set in the chart) bounds even a fully compromised control plane.
 4. **People and AI agents ↔ the control plane.** Authenticated, authorised by
    role, every write audited. AI agents are separate principals: scoped,
-   rate-limited, never more than their owner's role, and they cannot approve
-   or execute.
+   rate-limited, never more than their owner's role. They cannot approve; an
+   agent may run only its own plan, and only after a person approved it.
 
 ## Attackers and mitigations
 
