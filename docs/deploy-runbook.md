@@ -394,6 +394,29 @@ kubectl api-resources --api-group=argoproj.io -o wide   # NAME column = resource
 | `logLevel` | string | `info` | **Accepted but not used yet.** The agent always logs at info level, as JSON to stdout |
 | `resources` | object | requests `cpu: 50m, memory: 128Mi`; limits `memory: 512Mi` | Standard container resources. Memory grows with the number of objects collected; for clusters with many thousands of pods, raise the limit and watch for `OOMKilled` |
 
+#### Measured footprint
+
+From the control plane's kind end-to-end test with `LOAD_PODS=2000
+LOAD_NODES=50` (`oper8-controlplane/scripts/e2e-kind.sh`), measured
+2026-12-15 on Kubernetes 1.37 (kind, kwok nodes). Every collection option
+was on (ConfigMap metadata, Helm releases, RBAC objects, a custom resource,
+API server metrics), and each pod had two containers, 20 environment
+variables and labels.
+
+| 2,000 pods on 50 nodes (about 2,300 objects) | Measured |
+|---|---|
+| Working set after a cold restart (full re-list and snapshot) | 101 MiB |
+| Working set at steady state | 102 MiB |
+| CPU at steady state, no churn (60 s average) | under 1 millicore |
+| Restart to full state in the control plane | 11 s |
+
+The defaults (requests 50m CPU and 128 MiB, limit 512 MiB) leave about
+five times headroom at this size. Memory grows with the number of objects
+collected; scaled linearly (not measured), 10,000 pods would come close to
+the 512 MiB limit, so raise it there, or drop kinds you do not use with
+`collect.exclude`. The steady-state CPU figure has no churn; expect more
+while many pods are created and deleted.
+
 #### High availability (`ha.*`)
 
 | Value | Type | Default | Description |
