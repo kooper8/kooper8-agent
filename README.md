@@ -13,6 +13,8 @@ What it does:
 
 Everything security-relevant defaults to the safe value: read-only, no impersonation, no logs, no Secret metadata, and `wss://` only.
 
+Security: [SECURITY.md](SECURITY.md) (how to report a vulnerability), [docs/threat-model.md](docs/threat-model.md) (what the agent defends against, and what it does not), [docs/rbac.md](docs/rbac.md) (its exact RBAC in every tier, and why).
+
 ## Layout
 
 | Path | What |
@@ -126,6 +128,22 @@ cosign verify ghcr.io/oper8-live/charts/oper8-agent@sha256:<chart digest> \
 ```
 
 `helm show values oci://ghcr.io/oper8-live/charts/oper8-agent --version X.Y.Z` shows the image digest a chart pins. To read the code a release runs, check out its tag.
+
+Each release image also carries an **SBOM** (SPDX, made by syft from the published image) and **SLSA build provenance** (which workflow, commit and runner built it), and the chart carries provenance too. The same release workflow attests them all to the registry. Verify them with the GitHub CLI:
+
+```bash
+# Provenance: built by this repository's release workflow, from a v* tag.
+gh attestation verify oci://ghcr.io/oper8-live/oper8-agent@sha256:<image digest> \
+  --repo oper8-live/oper8-agent --signer-workflow oper8-live/oper8-agent/.github/workflows/release.yml
+gh attestation verify oci://ghcr.io/oper8-live/charts/oper8-agent@sha256:<chart digest> \
+  --repo oper8-live/oper8-agent
+# The SBOM, verified, then its packages.
+gh attestation verify oci://ghcr.io/oper8-live/oper8-agent@sha256:<image digest> \
+  --repo oper8-live/oper8-agent --predicate-type https://spdx.dev/Document/v2.3 --format json |
+  jq -r '.[0].verificationResult.statement.predicate.packages[] | "\(.name) \(.versionInfo // "")"'
+```
+
+The SBOM is also attached to the release on GitHub, as `oper8-agent-X.Y.Z.spdx.json`.
 
 ## Develop
 

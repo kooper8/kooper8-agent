@@ -65,6 +65,7 @@ echo "version=$VERSION"
 echo "chart_digest=$chart_digest"
 echo "image=$IMAGE${digest:+@$digest}"
 if [[ -n ${GITHUB_OUTPUT:-} ]]; then
-  printf 'chart=%s\nversion=%s\nchart_digest=%s\nimage=%s\nimage_digest=%s\n' \
-    "oci://$REGISTRY/charts/oper8-agent" "$VERSION" "$chart_digest" "$IMAGE" "$digest" >>"$GITHUB_OUTPUT"
+  # chart_ref: the chart's repository without oci://, for attestations.
+  printf 'chart=%s\nchart_ref=%s\nversion=%s\nchart_digest=%s\nimage=%s\nimage_digest=%s\n' \
+    "oci://$REGISTRY/charts/oper8-agent" "$REGISTRY/charts/oper8-agent" "$VERSION" "$chart_digest" "$IMAGE" "$digest" >>"$GITHUB_OUTPUT"
 fi

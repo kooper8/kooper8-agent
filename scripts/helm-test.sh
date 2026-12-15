@@ -172,4 +172,44 @@ refused "bad log namespace" "is not a DNS-1123 label" --set logs.enabled=true --
 refused "bad extra resource" "is not group/resource" --set 'collect.extraResources={secrets}'
 refused "extra resource with a path" "is not group/resource" --set 'collect.extraResources={argoproj.io/applications/status}'
 
+# Hardening (WS2.5), in the default install and with every tier at once:
+# the pod and container security context, and nothing docs/rbac.md says is
+# never granted.
+hardened() { # NAME ARGS...
+  local name=$1
+  shift
+  ok "$name" "$@"
+  # Without comments: they may name what is never granted.
+  sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*$//' "$WORK/out.yaml" >"$WORK/out.yaml.tmp"
+  mv "$WORK/out.yaml.tmp" "$WORK/out.yaml"
+  for want in 'runAsNonRoot: true' 'runAsUser: 65532' 'seccompProfile: \{ type: RuntimeDefault \}' 'allowPrivilegeEscalation: false' \
+    'readOnlyRootFilesystem: true' 'capabilities: { drop: \["ALL"\] }'; do
+    grep -Eq "^ +$want" "$WORK/out.yaml" || { echo "FAIL: $name: no '$want'" >&2; exit 1; }
+  done
+  for bad in 'privileged: true' 'hostNetwork: true' 'hostPID: true' 'hostIPC: true' 'hostPath:' 'add: \[' \
+    'pods/exec' 'pods/portforward' 'pods/proxy' 'nodes/proxy' 'services/proxy' '"escalate"' '"bind"' \
+    'resources: \["\*"\]' 'verbs: \["\*"\]' 'apiGroups: \["\*"\]' \
+    'customresourcedefinitions' 'mutatingwebhookconfigurations' 'validatingwebhookconfigurations'; do
+    if grep -Eq "$bad" "$WORK/out.yaml"; then echo "FAIL: $name renders '$bad'" >&2; grep -En "$bad" "$WORK/out.yaml" >&2; exit 1; fi
+  done
+  # Writes to RBAC objects only with debug sessions (their own grants).
+  if [[ "$*" != *debug.enabled=true* ]] && grep -Eq 'resources: \["roles", "rolebindings"\]' "$WORK/out.yaml"; then
+    echo "FAIL: $name grants Roles without debug sessions" >&2
+    exit 1
+  fi
+  echo "ok: $name is hardened"
+}
+hardened "hardening, default install"
+hardened "hardening, every tier" --set write.mode=direct --set write.apply=true --set write.debug.enabled=true \
+  --set logs.enabled=true --set collect.configMapMetadata=true --set collect.secretMetadata=true \
+  --set collect.helmReleases=true --set collect.helmHistory=true --set collect.rbac=true \
+  --set collect.apiServerMetrics=true --set collect.vulnerabilityReports=true
+hardened "hardening, impersonation and Helm" --set write.mode=impersonate --set 'write.impersonate.groups={oper8:operators}' \
+  --set helm.enabled=true --set 'helm.namespaces={shop}'
+
+# The image: distroless static, non-root user, no shell stage at run time.
+grep -q '^FROM gcr.io/distroless/static-debian12:nonroot$' Dockerfile || { echo "FAIL: the image is not distroless static nonroot" >&2; exit 1; }
+grep -q '^USER 65532:65532$' Dockerfile || { echo "FAIL: the image does not run as 65532" >&2; exit 1; }
+echo "ok: the image is distroless, non-root"
+
 echo "agent chart checks passed"

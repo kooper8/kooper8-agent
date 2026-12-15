@@ -42,6 +42,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
       - run: scripts/helm-test.sh
+      # docs/rbac.md shows the chart's exact RBAC: it must match the chart.
+      - run: scripts/rbac-doc.py --check
 
   image:
     name: image builds
