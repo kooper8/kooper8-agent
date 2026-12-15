@@ -1,0 +1,12 @@
+# gitleaks: the default rules, and one file allowed. That file is the log
+# redactor's test, which needs secret-shaped strings to prove they are
+# redacted; every one is a fake (most say PLANTED). Keep real secrets out of
+# it like anywhere else: nothing else is allowed.
+title = "oper8"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "the redactor's planted test secrets"
+paths = ['''^internal/commands/logs_test\.go$''']
