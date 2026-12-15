@@ -2,6 +2,8 @@ package commands
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -130,6 +132,28 @@ type Executor struct {
 	Journal Journal
 }
 
+// unverifiedID is the command ID a refused command claims, for routing
+// its refusal only: empty when the payload does not decode or the ID is
+// not a short token.
+func unverifiedID(sc protocol.SignedCommand) string {
+	raw, err := base64.StdEncoding.DecodeString(sc.Payload)
+	if err != nil || len(raw) > 1<<20 {
+		return ""
+	}
+	var p struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(raw, &p) != nil || len(p.ID) > 128 {
+		return ""
+	}
+	for _, r := range p.ID {
+		if !(r == '-' || r == '_' || r == ':' || r == '.' || '0' <= r && r <= '9' || 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z') {
+			return ""
+		}
+	}
+	return p.ID
+}
+
 // Handle always returns a result: a panicking handler must not take down the agent.
 func (e *Executor) Handle(ctx context.Context, sc protocol.SignedCommand) (res protocol.CommandResult) {
 	action := "unknown"
@@ -142,8 +166,11 @@ func (e *Executor) Handle(ctx context.Context, sc protocol.SignedCommand) (res p
 	}()
 	p, err := e.Verifier.Verify(sc)
 	if err != nil {
-		e.Log.Warn("rejected command", "reason", err.Error())
-		return protocol.CommandResult{Error: "rejected: " + err.Error()}
+		id := unverifiedID(sc)
+		e.Log.Warn("rejected command", "reason", err.Error(), "claimedId", id)
+		// The ID routes the refusal to the waiting caller; without it the
+		// control plane only sees a timeout. It is never trusted otherwise.
+		return protocol.CommandResult{ID: id, Error: "rejected: " + err.Error()}
 	}
 	res.ID = p.ID
 	if _, known := actions[p.Action]; known {

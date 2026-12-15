@@ -253,3 +253,34 @@ func TestKeyIDsMatchProtocol(t *testing.T) {
 		t.Fatalf("KeyIDs = %v", got)
 	}
 }
+
+// A refused command's result carries the ID it claimed, so the control
+// plane can route the refusal to the caller instead of timing out (found
+// by the HA e2e: a replay was refused, but the caller saw a timeout).
+func TestRejectionCarriesTheClaimedID(t *testing.T) {
+	e, priv, _, _ := newExecutor(t, Policy{EnableWrite: true})
+	sc := sign(t, priv, payload("delete_pod", "default", "web-1"))
+	// The pod does not exist; what matters is that it passed verification.
+	if res := e.Handle(context.Background(), sc); res.ID != "cmd-1" || strings.Contains(res.Error, "rejected") {
+		t.Fatalf("first run: %+v", res)
+	}
+	res := e.Handle(context.Background(), sc)
+	if res.OK || res.ID != "cmd-1" || !strings.Contains(res.Error, "replay") {
+		t.Fatalf("replay: %+v", res)
+	}
+	forged := sign(t, priv, payload("delete_pod", "default", "web-2"))
+	forged.Signature = sign(t, priv, payload("delete_pod", "default", "web-3")).Signature
+	if res := e.Handle(context.Background(), forged); res.OK || res.ID != "cmd-1" {
+		t.Fatalf("forged: %+v", res)
+	}
+	bad := payload("delete_pod", "default", "web-1")
+	bad.ID = "id with spaces\n"
+	badSC := sign(t, priv, bad)
+	badSC.Signature = forged.Signature
+	if res := e.Handle(context.Background(), badSC); res.OK || res.ID != "" {
+		t.Fatalf("an ID that is not a token was echoed: %q", res.ID)
+	}
+	if res := e.Handle(context.Background(), protocol.SignedCommand{Payload: "%%%"}); res.OK || res.ID != "" {
+		t.Fatalf("undecodable: %+v", res)
+	}
+}
