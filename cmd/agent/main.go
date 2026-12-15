@@ -240,6 +240,13 @@ func run(log *slog.Logger) error {
 			log.Warn("command interrupted by a leader change; it will not run again", "cmd", c.ID)
 		}
 		outbox.Drain()
+		// Sent after the hello, so the control plane audits each one as
+		// its command's outcome (WS1.2).
+		for _, res := range commands.InterruptedResults(interrupted) {
+			if !outbox.Offer(protocol.CommandResultFrame(res)) {
+				log.Warn("outbox full; interrupted command not reported", "cmd", res.ID)
+			}
+		}
 		return connect(ctx)
 	})
 }

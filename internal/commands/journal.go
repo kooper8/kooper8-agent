@@ -33,6 +33,23 @@ const (
 	journalRetries    = 5
 )
 
+// InterruptedError is the error of the result the next leader reports for
+// a command a dead leader started but never finished. The control plane
+// recognises the "interrupted:" prefix and audits it as that command's
+// outcome.
+const InterruptedError = "interrupted: the agent's leader changed while this command ran; " +
+	"it will not run again and whether it took effect is unknown: check the target"
+
+// InterruptedResults are the results to report for the commands Takeover
+// marked interrupted.
+func InterruptedResults(es []JournalEntry) []protocol.CommandResult {
+	out := make([]protocol.CommandResult, 0, len(es))
+	for _, e := range es {
+		out = append(out, protocol.CommandResult{ID: e.ID, Error: InterruptedError})
+	}
+	return out
+}
+
 // JournalEntry is one command a leader accepted.
 type JournalEntry struct {
 	ID      string `json:"id"`
