@@ -59,6 +59,8 @@ lint=$(helm lint "$chart" 2>&1) || { echo "$lint" >&2; exit 1; }
 helm package "$chart" -d "$work" >/dev/null
 out=$(helm push "$work/oper8-agent-$VERSION.tgz" "oci://$REGISTRY/charts" "${plain[@]}" 2>&1) || { echo "$out" >&2; exit 1; }
 chart_digest=$(sed -n 's/^Digest: //p' <<<"$out")
+# Signing and attestation need it; fail here, not three steps later.
+[[ $chart_digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no chart digest in helm push output:" >&2; echo "$out" >&2; exit 1; }
 
 echo "chart=oci://$REGISTRY/charts/oper8-agent"
 echo "version=$VERSION"
