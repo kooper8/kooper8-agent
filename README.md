@@ -26,7 +26,7 @@ The setup guide covers the rest: [requirements](https://oper8.live/docs#prereqs)
 
 ## Verify a release
 
-Images and charts are signed with cosign and carry SLSA provenance; images also carry an SBOM. See [how to verify them](docs/verify-release.md).
+Images and charts are signed with cosign, and each GitHub release carries the image's SBOM. Releases made while this repository is public also carry SLSA provenance. See [how to verify them](docs/verify-release.md).
 
 ## Reference
 

@@ -60,8 +60,8 @@ Especially interesting:
 
 ## How to verify what you run
 
-- Releases are signed with cosign (keyless) and carry an SBOM and SLSA
-  build provenance. See "Verify a release" in the [README](README.md).
+- Releases are signed with cosign (keyless) and carry an SBOM; those made
+  while the repository is public also carry SLSA build provenance. See "Verify a release" in the [README](README.md).
 - The agent's exact RBAC for every tier is in [docs/rbac.md](docs/rbac.md).
 - What the agent defends against, and what it does not, is in
   [docs/threat-model.md](docs/threat-model.md).

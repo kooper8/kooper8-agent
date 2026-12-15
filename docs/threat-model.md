@@ -164,8 +164,9 @@ Tampers with the image or the chart between our build and your cluster.
 - **Signed releases.** The image and the OCI chart are signed with cosign
   (keyless; the certificate names this repository's release workflow and
   tag). The chart pins the image by digest.
-- **SBOM and SLSA provenance** are attested for every release image, by the
-  same workflow.
+- **SBOM and SLSA provenance.** Each GitHub release carries the image's
+  SBOM. The same workflow attests the SBOM and provenance for releases made
+  while the repository is public.
 - **Secret scanning** (gitleaks) runs over the whole history on every push.
 - **Verify before installing.** See "Verify a release" in the README.
 

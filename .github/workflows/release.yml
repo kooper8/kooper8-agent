@@ -4,9 +4,10 @@ name: release
 # to ghcr.io/<owner>/oper8-agent and the chart to
 # oci://ghcr.io/<owner>/charts/oper8-agent, with the chart's image pinned by
 # digest. Both are signed with cosign (keyless: the signature names this
-# workflow and tag). The image also gets an SPDX SBOM (syft) and SLSA build
-# provenance, both attested to the registry by this workflow, and a GitHub
-# release with the SBOM attached. The control plane then installs it with
+# workflow and tag). The GitHub release carries the image's SPDX SBOM (syft).
+# While this repository is public, the SBOM and SLSA build provenance are also
+# attested to the registry; GitHub does not store attestations for a private
+# repository owned by a user, so those steps are skipped while it is private. The control plane then installs it with
 # AGENT_CHART=oci://ghcr.io/<owner>/charts/oper8-agent AGENT_CHART_VERSION=X.Y.Z.
 on:
   push:
@@ -70,7 +71,9 @@ jobs:
           output-file: oper8-agent-${{ steps.release.outputs.version }}.spdx.json
           upload-artifact: false
           upload-release-assets: false
+      # GitHub refuses attestations for a user-owned private repository.
       - name: Attest the SBOM
+        if: ${{ !github.event.repository.private }}
         uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
         with:
           subject-name: ${{ steps.release.outputs.image }}
@@ -79,12 +82,14 @@ jobs:
           push-to-registry: true
       # How it was built: SLSA build provenance (this workflow, this commit).
       - name: Attest build provenance (image)
+        if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-name: ${{ steps.release.outputs.image }}
           subject-digest: ${{ steps.release.outputs.image_digest }}
           push-to-registry: true
       - name: Attest build provenance (chart)
+        if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-name: ${{ steps.release.outputs.chart_ref }}
@@ -98,13 +103,16 @@ jobs:
           IMAGE: ${{ steps.release.outputs.image }}@${{ steps.release.outputs.image_digest }}
           CHART: ${{ steps.release.outputs.chart }}
           CHART_DIGEST: ${{ steps.release.outputs.chart_digest }}
+          PRIVATE: ${{ github.event.repository.private }}
         run: |
+          signed="Signed with cosign, with the image's SBOM attached"
+          [[ $PRIVATE == true ]] || signed+=" and SLSA provenance attested"
           {
             echo "Image: \`$IMAGE\`"
             echo
             echo "Chart: \`$CHART\` version \`$VERSION\` (\`$CHART_DIGEST\`)"
             echo
-            echo "Signed with cosign, with an SBOM and SLSA provenance attested: see \"Verify a release\" in the README."
+            echo "$signed: see \"Verify a release\" in the README."
           } >notes.md
           gh release create "$TAG" "oper8-agent-$VERSION.spdx.json" --title "oper8 agent $VERSION" --notes-file notes.md --verify-tag
       - name: Summary
