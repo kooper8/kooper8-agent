@@ -21,7 +21,7 @@ Impersonation involves **two separate permissions**, and both must be in place:
 
 | Who | Needs | Granted by |
 |---|---|---|
-| The agent's ServiceAccount (`oper8` in namespace `oper8`) | `impersonate` on the **exact** users and groups it may act as | the chart (`write.impersonate.users` / `write.impersonate.groups`) or `deploy/manifests/optional/21-rbac-impersonate.yaml` |
+| The agent's ServiceAccount (`oper8` in namespace `oper8`) | `impersonate` on the **exact** users and groups it may act as | the chart (`write.impersonate.users` / `write.impersonate.groups`) or `deploy/manifests/optional/oper8-agent-write-impersonate.yaml` |
 | Each impersonated person (user or group) | Ordinary RBAC for the action, for example `patch` on `deployments` | **You**, with your own Roles/ClusterRoles and bindings |
 
 Impersonation grants nothing by itself. Being allowed to impersonate `jane@example.com` only lets the agent do what Jane herself can do.
@@ -159,7 +159,7 @@ The chart:
 - renders a ClusterRole `<release>-impersonate` with `verbs: ["impersonate"]` restricted by `resourceNames`, bound to the agent's ServiceAccount,
 - sets `IMPERSONATE_ACTORS=true` on the Deployment.
 
-**Plain manifests**: apply `deploy/manifests/optional/21-rbac-impersonate.yaml` **instead of** `20-rbac-write.yaml`, after replacing both `resourceNames` lists, and set `ENABLE_WRITE=true` and `IMPERSONATE_ACTORS=true` in `30-deployment.yaml`.
+**Plain manifests**: apply `deploy/manifests/optional/oper8-agent-write-impersonate.yaml` **instead of** `oper8-agent.yaml`, after replacing the example user and group in both `resourceNames` lists. It is generated from the chart with `write.mode=impersonate`.
 
 Always keep `resourceNames` on **both** rules. Without it on `users`, the agent can become any user, including a break-glass admin you bound to `cluster-admin` directly. Without it on `groups`, it can join any group.
 

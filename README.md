@@ -33,7 +33,7 @@ The wire protocol the agent speaks, and the log redactor, are in their own modul
 Deployment files live in this module, under [`deploy/`](deploy):
 
 - [`deploy/helm/oper8-agent`](deploy/helm/oper8-agent): the Helm chart (recommended install)
-- [`deploy/manifests`](deploy/manifests): raw reference manifests, with opt-in write RBAC in `optional/`
+- [`deploy/manifests`](deploy/manifests): plain manifests generated from the chart (`scripts/manifests.sh`, checked in CI), read-only by default, write variants in `optional/`
 
 ## Run on a live cluster
 
@@ -103,7 +103,7 @@ Get `command-pub.pem` from the control plane: `GET /signing-key?format=pem`.
 
 ### Without Helm
 
-Build the image (`docker build -t <image> .`) and adapt the raw manifests in `deploy/manifests/` (`00-namespace.yaml`, `10-rbac-read.yaml`, `30-deployment.yaml`, `40-networkpolicy.yaml`; add a file from `deploy/manifests/optional/` to allow writes). Set the [environment variables](#environment-variables) on the container. The agent must still enroll with a join token: the gateway refuses certificates of clusters that never enrolled.
+Without Helm, apply the plain manifests in `deploy/manifests/`, generated from the chart so they carry the same RBAC and hardening: `oper8-agent.yaml` is read-only; a file from `deploy/manifests/optional/` replaces it to allow writes. Replace their `CHANGE-ME` values and create the join token Secret first ([`deploy/manifests/README.md`](deploy/manifests/README.md)). The agent must still enroll with a join token: the gateway refuses certificates of clusters that never enrolled.
 
 ### Uninstall
 
