@@ -20,10 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # go.mod resolves the protocol module from ../oper8-protocol.
+      # OPER8_REPOS_TOKEN: a read token for it while it is private; once
+      # it is public the job's own token is enough.
       - uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/oper8-protocol
           path: .oper8-protocol
+          token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
       - run: mv .oper8-protocol ../oper8-protocol
       - uses: actions/setup-go@v5
         with:
@@ -50,9 +53,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # go.mod resolves the protocol module from ../oper8-protocol.
+      # OPER8_REPOS_TOKEN: a read token for it while it is private; once
+      # it is public the job's own token is enough.
       - uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/oper8-protocol
           path: .oper8-protocol
+          token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
       - run: mv .oper8-protocol ../oper8-protocol
       - run: docker build --build-context protocol=../oper8-protocol -t oper8-agent:ci .
