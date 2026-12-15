@@ -133,6 +133,25 @@ grep -Eq 'name: t-(helm|apply|write)$' "$WORK/out.yaml" && { echo "FAIL: imperso
 ok "helm namespaces from writes" --set write.mode=impersonate --set 'write.impersonate.users={alice@example.com}' --set helm.enabled=true --set 'write.namespaces={web}'
 grep -q 'HELM_NAMESPACES, value: "web"' "$WORK/out.yaml" || { echo "FAIL: HELM_NAMESPACES did not default to write.namespaces" >&2; exit 1; }
 
+# High availability: off by default; on, several replicas, a Lease and a
+# journal the agent may only get and update, a PDB and spreading.
+grep -q 'LEADER_ELECT' "$WORK/out.yaml" && { echo "FAIL: leader election on by default" >&2; exit 1; }
+grep -q 'type: Recreate' "$WORK/out.yaml" || { echo "FAIL: a single replica must use Recreate" >&2; exit 1; }
+ok "ha" --set ha.enabled=true
+grep -q 'replicas: 2' "$WORK/out.yaml" || { echo "FAIL: ha did not set 2 replicas" >&2; exit 1; }
+grep -q 'LEADER_ELECT, value: "true"' "$WORK/out.yaml" || { echo "FAIL: ha did not enable leader election" >&2; exit 1; }
+grep -q 'kind: Lease' "$WORK/out.yaml" || { echo "FAIL: ha has no Lease" >&2; exit 1; }
+grep -q 'kind: PodDisruptionBudget' "$WORK/out.yaml" || { echo "FAIL: ha has no PodDisruptionBudget" >&2; exit 1; }
+grep -q 'preferredDuringSchedulingIgnoredDuringExecution' "$WORK/out.yaml" || { echo "FAIL: ha replicas not spread" >&2; exit 1; }
+HA_ROLE=$(awk '/^---/{if(hit) exit; buf=""; next} {buf=buf $0 "\n"} /^  name: t-ha$/{hit=1} END{if(hit) printf "%s", buf}' "$WORK/out.yaml")
+[[ $(grep -c 'resourceNames:' <<<"$HA_ROLE") == 2 ]] || { echo "FAIL: the ha Role must name its two objects" >&2; exit 1; }
+grep -Eq '"(create|delete|list|watch)"' <<<"$HA_ROLE" && { echo "FAIL: the ha Role grants more than get/update" >&2; exit 1; }
+ok "ha hard spreading, no PDB" --set ha.enabled=true --set ha.replicas=3 --set ha.antiAffinity=hard --set ha.podDisruptionBudget=false
+grep -q 'requiredDuringSchedulingIgnoredDuringExecution' "$WORK/out.yaml" || { echo "FAIL: hard antiAffinity not required" >&2; exit 1; }
+grep -q 'kind: PodDisruptionBudget' "$WORK/out.yaml" && { echo "FAIL: podDisruptionBudget=false still rendered one" >&2; exit 1; }
+refused "ha with one replica" "ha.replicas >= 2" --set ha.enabled=true --set ha.replicas=1
+refused "ha bad spreading" "ha.antiAffinity must be" --set ha.enabled=true --set ha.antiAffinity=always
+
 refused "bad cluster id" "clusterId is required" --set clusterId=Not_Valid
 refused "plain ws backend" "must start with wss://" --set backend.url=ws://gw.example.com/agent
 refused "http enrollment" "must start with https://" --set backend.enrollUrl=http://gw.example.com

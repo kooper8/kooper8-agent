@@ -183,6 +183,20 @@ networkPolicy:
   # -- Egress TCP ports: API server (443/6443) and backend (443/8443/8444).
   egressPorts: [443, 6443, 8443, 8444]
 
+# -- High availability. Several replicas elect a leader with a Lease: only the
+# leader connects to the backend and runs commands, the others keep their
+# caches synced and take over within about 15 s if it goes away. Accepted
+# commands are recorded in a ConfigMap so the next leader never runs one
+# twice. Off by default: a single-node cluster gains nothing from it.
+ha:
+  enabled: false
+  replicas: 2
+  # -- A PodDisruptionBudget keeping one replica up through node drains.
+  podDisruptionBudget: true
+  # -- Spread replicas over nodes: soft (preferred) or hard (required).
+  # Ignored when `affinity` is set.
+  antiAffinity: soft
+
 resources:
   requests: { cpu: 50m, memory: 128Mi }
   limits: { memory: 512Mi }

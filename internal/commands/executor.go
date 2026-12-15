@@ -121,6 +121,12 @@ type Executor struct {
 	Log      *slog.Logger
 	Helm     HelmFactory
 	Charts   ChartFetcher
+	// Leader, when set, must report true for a command to run: with several
+	// replicas only the lease holder executes.
+	Leader func() bool
+	// Journal, when set, records each command before it runs (and refuses it
+	// if that fails), so a new leader neither replays nor loses it.
+	Journal Journal
 }
 
 // Handle always returns a result: a panicking handler must not take down the agent.
@@ -147,6 +153,29 @@ func (e *Executor) Handle(ctx context.Context, sc protocol.SignedCommand) (res p
 		audit.Warn("denied command", "reason", err.Error())
 		res.Error = "denied: " + err.Error()
 		return res
+	}
+	if e.Leader != nil && !e.Leader() {
+		audit.Warn("refused command: not the leader")
+		res.Error = "rejected: this agent replica is not the leader"
+		return res
+	}
+	mutating := h.contract && !p.DryRun
+	if e.Journal != nil {
+		if err := e.Journal.Begin(ctx, p, mutating); err != nil {
+			audit.Warn("refused command: journal", "err", err)
+			res.Error = "rejected: " + err.Error()
+			return res
+		}
+		if mutating {
+			defer func() {
+				// A fresh context: the command's own may have timed out.
+				jctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				defer cancel()
+				if err := e.Journal.End(jctx, p.ID, res.OK); err != nil {
+					audit.Error("could not record command outcome in journal", "err", err)
+				}
+			}()
+		}
 	}
 	actor := e.actorFor(p)
 	if h.asAgent {

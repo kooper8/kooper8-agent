@@ -76,3 +76,27 @@ func TestHelmConfig(t *testing.T) {
 		t.Fatal("HELM_MAX_CHART_MIB=0")
 	}
 }
+
+func TestLeaderElectConfig(t *testing.T) {
+	base(t)
+	if c, err := Load(); err != nil || c.LeaderElect {
+		t.Fatalf("leader election must be off by default: %v %+v", err, c)
+	}
+	t.Setenv("LEADER_ELECT", "true")
+	if _, err := Load(); err == nil {
+		t.Fatal("leader election without its names must be refused")
+	}
+	t.Setenv("POD_NAMESPACE", "oper8")
+	t.Setenv("POD_NAME", "oper8-abc")
+	t.Setenv("LEASE_NAME", "oper8-leader")
+	t.Setenv("COMMAND_JOURNAL", "oper8-commands")
+	if c, err := Load(); err != nil || !c.LeaderElect {
+		t.Fatalf("got %v %+v", err, c)
+	}
+	// Replicas share one identity, so it cannot live in a pod's own directory.
+	t.Setenv("ENROLL_URL", "https://gw.example.com:8444")
+	t.Setenv("CRED_DIR", "/var/lib/oper8")
+	if _, err := Load(); err == nil {
+		t.Fatal("leader election with CRED_DIR must be refused")
+	}
+}
