@@ -35,6 +35,8 @@ and CI fails if this file and the chart disagree. Run
 | **RBAC collection** | `collect.rbac` | `list`, `watch` on Roles, ClusterRoles and bindings, for the who-can and escalation analysis |
 | **API server metrics** | `collect.apiServerMetrics` | `get` on the `/metrics` non-resource URL, for deprecated-API usage |
 | **Vulnerability reports** | `collect.vulnerabilityReports` | `list` on Trivy Operator's VulnerabilityReports |
+| **High availability** | `ha.enabled` | `get`, `update` on one Lease and one ConfigMap in `oper8`, each by name: the leader election and the command journal. The chart creates both, since `create` cannot be limited by name |
+| **Prometheus metrics** | `metrics.enabled` | Nothing: it serves `/metrics` on its own port |
 
 `write.namespaces`, `logs.namespaces` and `write.debug.namespaces` turn the
 ClusterRoles of their tiers into Roles in those namespaces only. Use them.
@@ -913,5 +915,48 @@ rules:
     resources: ["vulnerabilityreports"]
     verbs: ["list"]
 ```
+
+### High availability
+
+Values: `ha.enabled=true`
+
+Adds, or changes (shown whole):
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: oper8-ha
+  namespace: oper8
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["oper8-leader"]
+    verbs: ["get", "update"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["oper8-commands"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: oper8-ha
+  namespace: oper8
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: oper8-ha
+subjects:
+  - kind: ServiceAccount
+    name: oper8
+    namespace: oper8
+```
+
+### Prometheus metrics
+
+Values: `metrics.enabled=true`
+
+Adds no RBAC.
 
 <!-- END GENERATED -->

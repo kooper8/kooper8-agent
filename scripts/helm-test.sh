@@ -204,6 +204,7 @@ hardened "hardening, every tier" --set write.mode=direct --set write.apply=true 
   --set logs.enabled=true --set collect.configMapMetadata=true --set collect.secretMetadata=true \
   --set collect.helmReleases=true --set collect.helmHistory=true --set collect.rbac=true \
   --set collect.apiServerMetrics=true --set collect.vulnerabilityReports=true
+hardened "hardening, HA and metrics" --set ha.enabled=true --set metrics.enabled=true
 hardened "hardening, impersonation and Helm" --set write.mode=impersonate --set 'write.impersonate.groups={oper8:operators}' \
   --set helm.enabled=true --set 'helm.namespaces={shop}'
 

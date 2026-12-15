@@ -190,9 +190,11 @@ Tampers with the image or the chart between our build and your cluster.
 ## Known limitations
 
 - The nonce cache is in memory. Replay protection across restarts relies on
-  rejecting commands issued before the agent started. Run one replica, or
-  (once leader election ships) two, where only the leader executes and a new
-  leader rejects commands issued before it took the lease.
+  rejecting commands issued before the agent started. With `ha.enabled`,
+  only the leader verifies and executes, a new leader rejects commands
+  issued before it took the lease, and each accepted command is journaled
+  (ConfigMap `<release>-commands`) before it runs, so a new leader never
+  runs it again.
 - RBAC cannot grant metadata-only reads. The Secret-metadata, Helm-release
   and Helm-history tiers can read Secret values in principle, and the agent
   drops them in code. That is why they are off by default.

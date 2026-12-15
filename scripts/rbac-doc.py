@@ -41,6 +41,8 @@ TIERS = [
     ("RBAC collection", ["collect.rbac=true"]),
     ("API server metrics", ["collect.apiServerMetrics=true"]),
     ("Vulnerability reports", ["collect.vulnerabilityReports=true"]),
+    ("High availability", ["ha.enabled=true"]),
+    ("Prometheus metrics", ["metrics.enabled=true"]),
 ]
 
 KINDS = ("ClusterRole", "Role", "ClusterRoleBinding", "RoleBinding")
