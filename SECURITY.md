@@ -5,9 +5,10 @@ flaw in your cluster. Thank you for reporting one.
 
 ## Reporting a vulnerability
 
-Report it privately through GitHub: on this repository's **Security** tab,
-choose **Report a vulnerability**. Please do not open a public issue,
-discussion or pull request for a security problem.
+Report it privately: on this repository's **Security** tab, choose
+**Report a vulnerability**, or email
+[security@oper8.live](mailto:security@oper8.live). Please do not open a
+public issue, discussion or pull request for a security problem.
 
 Include what you can:
 
