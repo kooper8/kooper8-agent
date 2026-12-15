@@ -157,6 +157,12 @@ docker build -t oper8-agent:dev .
 
 CI (`.github/workflows/ci.yml`) runs the same, plus gofmt.
 
+End-to-end tests (enrollment, every signed action, HA failover with a replay
+attempt, impersonation, a 10-minute gateway outage, a 2,000-pod footprint)
+run on kind from the control plane's CI, against this repository's chart and
+image, on Kubernetes 1.26 to the latest. They need the control plane, so they
+do not run here.
+
 ### Run your build against a control plane
 
 The agent needs a control plane to talk to. Create a join token in the console (**Connect a cluster**): the install command it shows carries every value below in its Helm values (`backend.url`, `backend.enrollUrl`, `backend.caBundle`, `commandSigning.publicKeys`, `clusterId`, `joinToken`). Save the two PEM blocks to files.
