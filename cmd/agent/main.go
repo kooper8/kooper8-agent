@@ -196,7 +196,7 @@ func run(log *slog.Logger) error {
 				KubeVersion:       kubeVersion,
 				Kinds:             col.Kinds(),
 				Tiers:             policy.Tiers(),
-				Features:          []string{protocol.FeatureDryRun},
+				Features:          []string{protocol.FeatureDryRun, protocol.FeaturePrehash},
 				TrustedKeyIds:     trustedKeyIDs,
 			}
 		},

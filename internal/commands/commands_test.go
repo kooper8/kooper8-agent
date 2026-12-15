@@ -2,10 +2,13 @@ package commands
 
 import (
 	"context"
+	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -49,6 +52,45 @@ func newVerifier(t *testing.T) (*Verifier, ed25519.PrivateKey) {
 	v.now = func() time.Time { return now }
 	v.notBefore = now.Add(-time.Hour)
 	return v, priv
+}
+
+// Ed25519ph signatures (protocol.FeaturePrehash) are accepted under the same
+// rules; other uses of the digest are not.
+func TestVerifyPrehashed(t *testing.T) {
+	_, otherPriv, _ := ed25519.GenerateKey(rand.Reader)
+	raw, err := json.Marshal(payload("restart_deployment", "default", "web"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, once := protocol.Prehash(raw), sha512.Sum512(raw)
+	ph := func(k ed25519.PrivateKey, msg []byte, o ed25519.Options) []byte {
+		sig, err := k.Sign(nil, msg, &o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sig
+	}
+	v, priv := newVerifier(t)
+	for name, sig := range map[string][]byte{
+		"wrong key":             ph(otherPriv, digest, ed25519.Options{Hash: crypto.SHA512}),
+		"another payload":       ph(priv, protocol.Prehash([]byte("other")), ed25519.Options{Hash: crypto.SHA512}),
+		"with a context":        ph(priv, digest, ed25519.Options{Hash: crypto.SHA512, Context: "x"}),
+		"hashed only once":      ph(priv, once[:], ed25519.Options{Hash: crypto.SHA512}),
+		"plain over the digest": ed25519.Sign(priv, digest),
+	} {
+		if _, err := v.Verify(protocol.SignedCommand{Payload: base64.StdEncoding.EncodeToString(raw), Signature: base64.StdEncoding.EncodeToString(sig)}); err == nil || !strings.Contains(err.Error(), "invalid signature") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	sc := protocol.SignedCommand{Payload: base64.StdEncoding.EncodeToString(raw), Signature: base64.StdEncoding.EncodeToString(ph(priv, digest, ed25519.Options{Hash: crypto.SHA512}))}
+	if p, err := v.Verify(sc); err != nil || p.Name != "web" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	// Signing the same command the other way does not get around the nonce.
+	sc.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, raw))
+	if _, err := v.Verify(sc); !errors.Is(err, ErrReplay) {
+		t.Fatalf("replay: %v", err)
+	}
 }
 
 func TestVerify(t *testing.T) {

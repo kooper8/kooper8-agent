@@ -66,7 +66,7 @@ Can see and tamper with traffic, but holds no keys.
 - **TLS 1.3 with mTLS, pinned CA.** A forged server certificate fails
   (`backend.caBundle`; `internal/transport`).
 - **Signed commands.** Even a man in the middle with a valid TLS session
-  cannot forge a command: Ed25519 over the exact payload, verified against
+  cannot forge a command: Ed25519 (or Ed25519ph) over the exact payload, verified against
   the pinned public keys (`internal/commands/verify.go`).
 - **Replay.** Every command carries a nonce, its cluster ID, and issue and
   expiry times. The control plane issues commands with a 60-second lifetime.

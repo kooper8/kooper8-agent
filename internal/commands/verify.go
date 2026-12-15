@@ -142,9 +142,11 @@ func KeyIDs(keys []ed25519.PublicKey) []string {
 	return ids
 }
 
+// signatureValid accepts Ed25519 over the payload, or Ed25519ph over its
+// SHA-512 (protocol.FeaturePrehash), by any trusted key.
 func (v *Verifier) signatureValid(payload, sig []byte) bool {
 	for _, k := range v.pubKeys {
-		if ed25519.Verify(k, payload, sig) {
+		if ed25519.Verify(k, payload, sig) || protocol.VerifyPrehashed(k, payload, sig) {
 			return true
 		}
 	}
