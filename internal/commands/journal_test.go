@@ -135,6 +135,10 @@ func TestJournalInterruptedCommand(t *testing.T) {
 	if len(nonces) != 2 {
 		t.Fatalf("want both nonces carried over, got %d", len(nonces))
 	}
+	res := InterruptedResults(interrupted)
+	if len(res) != 1 || res[0].ID != p.ID || res[0].OK || !strings.HasPrefix(res[0].Error, "interrupted:") {
+		t.Fatalf("results to report = %+v", res)
+	}
 	if _, again, _ := j.Takeover(context.Background()); len(again) != 0 {
 		t.Fatalf("reported twice: %+v", again)
 	}
