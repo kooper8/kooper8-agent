@@ -13,6 +13,8 @@ What it does:
 
 Everything security-relevant defaults to the safe value: read-only, no impersonation, no logs, no Secret metadata, and `wss://` only.
 
+Security: [SECURITY.md](SECURITY.md) (how to report a vulnerability), [docs/threat-model.md](docs/threat-model.md) (what the agent defends against, and what it does not), [docs/rbac.md](docs/rbac.md) (its exact RBAC in every tier, and why).
+
 ## Layout
 
 | Path | What |
