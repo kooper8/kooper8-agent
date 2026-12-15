@@ -405,6 +405,25 @@ kubectl api-resources --api-group=argoproj.io -o wide   # NAME column = resource
 
 Switching `ha.enabled` on or off rolls the Deployment: for a short time the old pod and the new leader both run and the backend keeps whichever connected last. Do it outside a change window.
 
+#### Metrics (`metrics.*`)
+
+| Value | Type | Default | Description |
+|---|---|---|---|
+| `metrics.enabled` | bool | `false` | Serve Prometheus metrics on `:<port>/metrics` and annotate the pod for scraping (`prometheus.io/scrape`). The NetworkPolicy then admits ingress on that port only |
+| `metrics.port` | int | `9090` | |
+| `metrics.scrapeFrom` | list | `[]` | NetworkPolicy peers allowed to scrape, e.g. `[{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}}]`. Empty: any pod, metrics port only |
+
+What is exported (counts and action names only, never cluster data):
+
+| Metric | Meaning |
+|---|---|
+| `oper8_agent_backend_connected` | 1 while connected to oper8 |
+| `oper8_agent_backend_connects_total`, `oper8_agent_backend_connection_errors_total` | Connections made, and lost or failed: reconnects |
+| `oper8_agent_outbox_frames`, `oper8_agent_last_frame_sent_timestamp_seconds` | Stream lag: frames waiting, and when the last one was delivered |
+| `oper8_agent_outbox_dropped_total` | State frames dropped on a full outbox (the next snapshot repairs them; command results are never dropped) |
+| `oper8_agent_commands_total{action,result}` | Commands by result: `executed`, `failed`, `rejected` (signature, replay, expiry, not the leader; action `unknown` since an unverified payload is not trusted) and `denied` (this agent's policy) |
+| `go_*`, `process_*` | Memory, CPU, goroutines |
+
 ### 5.9 Networking
 
 | Value | Type | Default | Description |

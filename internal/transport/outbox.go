@@ -53,4 +53,7 @@ func (o *Outbox) Drain() {
 
 func (o *Outbox) C() <-chan *pb.AgentFrame { return o.ch }
 
+// Len is how many frames wait to be sent.
+func (o *Outbox) Len() int { return len(o.ch) }
+
 func (o *Outbox) Dropped() uint64 { return o.dropped.Load() }

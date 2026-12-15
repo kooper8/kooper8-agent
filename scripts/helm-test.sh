@@ -151,6 +151,14 @@ grep -q 'requiredDuringSchedulingIgnoredDuringExecution' "$WORK/out.yaml" || { e
 grep -q 'kind: PodDisruptionBudget' "$WORK/out.yaml" && { echo "FAIL: podDisruptionBudget=false still rendered one" >&2; exit 1; }
 refused "ha with one replica" "ha.replicas >= 2" --set ha.enabled=true --set ha.replicas=1
 refused "ha bad spreading" "ha.antiAffinity must be" --set ha.enabled=true --set ha.antiAffinity=always
+ok "default, again"
+# Metrics: off by default and no ingress; on, only the metrics port, from
+# the given peers.
+grep -q 'METRICS_ADDR' "$WORK/out.yaml" && { echo "FAIL: metrics on by default" >&2; exit 1; }
+ok "metrics" --set metrics.enabled=true --set 'metrics.scrapeFrom[0].namespaceSelector.matchLabels.name=monitoring'
+grep -q 'METRICS_ADDR, value: ":9090"' "$WORK/out.yaml" || { echo "FAIL: metrics.enabled did not set METRICS_ADDR" >&2; exit 1; }
+NP=$(awk '/^kind: NetworkPolicy$/{n=1} n&&/^---/{exit} n' "$WORK/out.yaml")
+grep -q 'port: 9090' <<<"$NP" && grep -q 'name: monitoring' <<<"$NP" || { echo "FAIL: metrics ingress not limited to the port and peers" >&2; exit 1; }
 
 refused "bad cluster id" "clusterId is required" --set clusterId=Not_Valid
 refused "plain ws backend" "must start with wss://" --set backend.url=ws://gw.example.com/agent

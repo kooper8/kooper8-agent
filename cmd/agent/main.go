@@ -25,6 +25,7 @@ import (
 	"github.com/oper8-live/oper8-agent/internal/config"
 	"github.com/oper8-live/oper8-agent/internal/enroll"
 	"github.com/oper8-live/oper8-agent/internal/ha"
+	agentmetrics "github.com/oper8-live/oper8-agent/internal/metrics"
 	"github.com/oper8-live/oper8-agent/internal/transport"
 	"github.com/oper8-live/oper8-protocol/protocol"
 	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
@@ -151,6 +152,10 @@ func run(log *slog.Logger) error {
 	}
 
 	outbox := transport.NewOutbox(10_000)
+	agentmetrics.Outbox(outbox.Len, outbox.Dropped)
+	if cfg.MetricsAddr != "" {
+		go serveMetrics(cfg.MetricsAddr, log)
+	}
 	col := collector.New(kube, meta, metrics, outbox, cfg.MetricsInterval, collector.Options{
 		Exclude:      cfg.CollectExclude,
 		ConfigMaps:   cfg.CollectConfigMaps,
@@ -261,6 +266,15 @@ func serveHealth(addr string, ready *atomic.Bool, log *slog.Logger) {
 	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	if err := srv.ListenAndServe(); err != nil {
 		log.Error("health server stopped", "err", err)
+	}
+}
+
+func serveMetrics(addr string, log *slog.Logger) {
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", agentmetrics.Handler())
+	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	if err := srv.ListenAndServe(); err != nil {
+		log.Error("metrics server stopped", "err", err)
 	}
 }
 

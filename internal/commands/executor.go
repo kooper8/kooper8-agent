@@ -14,6 +14,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/oper8-live/oper8-agent/internal/metrics"
 	"github.com/oper8-live/oper8-protocol/protocol"
 	"github.com/oper8-live/oper8-protocol/redact"
 )
@@ -131,6 +132,8 @@ type Executor struct {
 
 // Handle always returns a result: a panicking handler must not take down the agent.
 func (e *Executor) Handle(ctx context.Context, sc protocol.SignedCommand) (res protocol.CommandResult) {
+	action := "unknown"
+	defer func() { metrics.Commands.WithLabelValues(action, outcome(res)).Inc() }()
 	defer func() {
 		if r := recover(); r != nil {
 			e.Log.Error("command handler panicked", "panic", fmt.Sprint(r))
@@ -143,6 +146,9 @@ func (e *Executor) Handle(ctx context.Context, sc protocol.SignedCommand) (res p
 		return protocol.CommandResult{Error: "rejected: " + err.Error()}
 	}
 	res.ID = p.ID
+	if _, known := actions[p.Action]; known {
+		action = p.Action
+	}
 	audit := e.Log.With("cmd", p.ID, "action", p.Action, "ns", p.Namespace, "name", p.Name, "actor", actorName(p.Actor))
 	if p.Plan != "" || p.DryRun {
 		audit = audit.With("plan", p.Plan, "dryRun", p.DryRun)
@@ -204,6 +210,19 @@ func (e *Executor) Handle(ctx context.Context, sc protocol.SignedCommand) (res p
 	audit.Info("command executed", "bytes", len(out))
 	res.OK, res.Output = true, out
 	return res
+}
+
+// outcome is the metrics result of a command, from what Handle returned.
+func outcome(res protocol.CommandResult) string {
+	switch {
+	case res.OK:
+		return metrics.Executed
+	case strings.HasPrefix(res.Error, "rejected:"):
+		return metrics.Rejected
+	case strings.HasPrefix(res.Error, "denied:"):
+		return metrics.Denied
+	}
+	return metrics.Failed
 }
 
 func (e *Executor) authorize(p *protocol.CommandPayload) (handler, error) {

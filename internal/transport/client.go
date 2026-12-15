@@ -16,6 +16,8 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/oper8-live/oper8-agent/internal/metrics"
+
 	"github.com/oper8-live/oper8-protocol/protocol"
 	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
 )
@@ -54,9 +56,11 @@ func (c *Client) Run(ctx context.Context) error {
 	for {
 		started := time.Now()
 		err := c.session(ctx)
+		metrics.Connected.Set(0)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		metrics.ConnectFailures.Inc()
 		if time.Since(started) > maxBackoff {
 			backoff = minBackoff
 		}
@@ -92,6 +96,8 @@ func (c *Client) session(ctx context.Context) error {
 	conn.SetReadLimit(maxInboundBytes)
 	w := &wire{conn: conn, codec: protocol.CodecFor(conn.Subprotocol())}
 	c.Log.Info("connected to backend", "url", c.URL, "protocol", w.codec.String())
+	metrics.Connects.Inc()
+	metrics.Connected.Set(1)
 
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -233,5 +239,9 @@ func (w *wire) write(ctx context.Context, f *pb.AgentFrame) error {
 	}
 	wctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
-	return w.conn.Write(wctx, typ, msg)
+	if err := w.conn.Write(wctx, typ, msg); err != nil {
+		return err
+	}
+	metrics.Sent()
+	return nil
 }
