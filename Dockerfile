@@ -3,7 +3,7 @@
 #   docker build --build-context protocol=../oper8-protocol -t oper8-agent .
 # The build stage runs on the builder's own platform and Go cross-compiles for
 # the target, so a multi-arch build needs no QEMU (the final stage has no RUN).
-FROM --platform=$BUILDPLATFORM golang:1.24 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS build
 ARG TARGETOS=linux TARGETARCH
 # The agent sits at /src/oper8-agent so ../oper8-protocol resolves as on disk.
 WORKDIR /src/oper8-agent
