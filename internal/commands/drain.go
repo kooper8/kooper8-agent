@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -19,8 +21,6 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 // drainNode is `kubectl drain` through the Eviction API only, so every

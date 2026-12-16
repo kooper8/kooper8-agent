@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -16,8 +18,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 func debugExecutor(t *testing.T, pol Policy) (func(protocol.CommandPayload) protocol.CommandResult, *fake.Clientset) {

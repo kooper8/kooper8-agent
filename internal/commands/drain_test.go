@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -16,8 +18,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 func drainPod(name, ns, node, ownerKind string, lbls map[string]string, mod func(*corev1.Pod)) *corev1.Pod {

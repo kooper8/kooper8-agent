@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 var now = time.Unix(1_800_000_000, 0)
