@@ -5,57 +5,67 @@ name: pull request
 # builds it after the merge, once the same checks pass on main.
 on:
   pull_request:
-    branches: [main]
+    branches: [ main ]
 
 permissions:
   contents: read
 
 # A new push to the pull request cancels the run for the old one.
 concurrency:
-  group: pull-request-${{ github.event.pull_request.number }}
+  group: pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   lint:
-    name: lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: ./.github/actions/setup
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
+          go-version-file: go.mod
+          cache: true
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
-      # Import order (see .golangci.yml) and testify usage.
-      - name: golangci-lint
-        run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
 
   test:
     name: go test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
       - run: go test ./...
 
   test-race:
-    name: go test -race
+    name: go test race
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
       - run: go test -race ./...
 
+  test-shuffle:
+    name: go shuffle test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
+      - run: go test -shuffle=on -count=3
+
   vulncheck:
     name: known vulnerabilities
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
@@ -66,7 +76,7 @@ jobs:
     name: helm chart
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@v7
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
       - run: scripts/helm-test.sh
       - run: scripts/manifests.sh --check
