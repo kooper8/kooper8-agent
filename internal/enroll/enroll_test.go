@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"log"
 	"log/slog"
 	"math/big"
 	"net"
@@ -36,6 +37,10 @@ type fakeCA struct {
 	ttl      time.Duration // lifetime of issued certs
 	renewals atomic.Int32
 	srv      *httptest.Server
+
+	// What signs agents' certificates: this CA unless a test replaces it.
+	issuer    *x509.Certificate
+	issuerKey *ecdsa.PrivateKey
 }
 
 func newFakeCA(t *testing.T) *fakeCA {
@@ -49,6 +54,7 @@ func newFakeCA(t *testing.T) *fakeCA {
 	}
 	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &f.key.PublicKey, f.key)
 	f.cert, _ = x509.ParseCertificate(der)
+	f.issuer, f.issuerKey = f.cert, f.key
 	f.pool = x509.NewCertPool()
 	f.pool.AddCert(f.cert)
 	f.caFile = filepath.Join(t.TempDir(), "ca.crt")
@@ -101,7 +107,7 @@ func (f *fakeCA) serve(w http.ResponseWriter, r *http.Request) {
 		SerialNumber: big.NewInt(now.UnixNano()), Subject: pkix.Name{CommonName: f.issueCN},
 		NotBefore: now.Add(-time.Second), NotAfter: now.Add(f.ttl),
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
-	}, f.cert, csr.PublicKey, f.key)
+	}, f.issuer, csr.PublicKey, f.issuerKey)
 	_ = json.NewEncoder(w).Encode(protocol.EnrollResponse{
 		ClusterID:   f.issueCN,
 		Certificate: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
@@ -185,5 +191,50 @@ func TestRenewRotatesKey(t *testing.T) {
 	after, _ := m.Certificate()
 	if after.PrivateKey.(*ecdsa.PrivateKey).Equal(before.PrivateKey) {
 		t.Fatal("renewal must generate a new private key")
+	}
+}
+
+// The control plane can issue agents' certificates from a CA other than the
+// gateway's. The agent accepts them only if its CA file has both.
+func TestSeparateAgentCA(t *testing.T) {
+	f := newFakeCA(t)
+	f.issuerKey, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(3), Subject: pkix.Name{CommonName: "ca"}, // same name as the other, as in production
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(48 * time.Hour),
+		KeyUsage: x509.KeyUsageCertSign, BasicConstraintsValid: true, IsCA: true, MaxPathLenZero: true,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &f.issuerKey.PublicKey, f.issuerKey)
+	f.issuer, _ = x509.ParseCertificate(der)
+
+	if err := f.manager(t.TempDir(), "op8t_good").Init(context.Background()); err == nil {
+		t.Fatal("a certificate from a CA that is not in the CA file must be rejected")
+	}
+	both, _ := os.ReadFile(f.caFile)
+	both = append(both, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
+	if err := os.WriteFile(f.caFile, both, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.manager(t.TempDir(), "op8t_good").Init(context.Background()); err != nil {
+		t.Fatalf("both CAs in the CA file: %v", err)
+	}
+
+	// The agent CA cannot pose as the gateway.
+	skey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	sder, _ := x509.CreateCertificate(rand.Reader, &x509.Certificate{
+		SerialNumber: big.NewInt(4), IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}, f.issuer, &skey.PublicKey, f.issuerKey)
+	fake := httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
+	fake.Config.ErrorLog = log.New(io.Discard, "", 0)
+	fake.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{sder}, PrivateKey: skey}}}
+	fake.StartTLS()
+	t.Cleanup(fake.Close)
+	m := f.manager(t.TempDir(), "op8t_good")
+	m.URL = fake.URL
+	if err := m.Init(context.Background()); err == nil {
+		t.Fatal("a gateway certificate from the agent CA must be rejected")
 	}
 }
