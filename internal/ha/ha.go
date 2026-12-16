@@ -22,13 +22,27 @@ import (
 var ErrLostLeadership = errors.New("lost leadership")
 
 // Durations bound failover: a leader that dies without releasing the lease
-// is replaced within LeaseDuration plus one RetryPeriod (14 s); one that
-// stops cleanly releases it at once.
+// is replaced within LeaseDuration plus one jittered RetryPeriod (client-go
+// waits up to RetryPeriod*(1+JitterFactor) between tries: at most 16.4 s in
+// all); one that stops cleanly releases it at once.
 const (
 	LeaseDuration = 12 * time.Second
 	RenewDeadline = 8 * time.Second
 	RetryPeriod   = 2 * time.Second
 )
+
+// timing is the lease timing an Elector uses. The zero value means the
+// constants above; tests shorten it so a failover takes seconds, not 16.
+type timing struct {
+	lease, renew, retry time.Duration
+}
+
+func (t timing) orDefault() timing {
+	if t == (timing{}) {
+		return timing{lease: LeaseDuration, renew: RenewDeadline, retry: RetryPeriod}
+	}
+	return t
+}
 
 type Elector struct {
 	Client    kubernetes.Interface
@@ -37,6 +51,7 @@ type Elector struct {
 	Identity  string
 	Log       *slog.Logger
 
+	timing timing
 	leader atomic.Bool
 }
 
@@ -55,11 +70,12 @@ func (e *Elector) Run(ctx context.Context, lead func(ctx context.Context) error)
 		LockConfig: resourcelock.ResourceLockConfig{Identity: e.Identity},
 	}
 	led := false
+	tm := e.timing.orDefault()
 	le, err := leaderelection.NewLeaderElector(leaderelection.LeaderElectionConfig{
 		Lock:            lock,
-		LeaseDuration:   LeaseDuration,
-		RenewDeadline:   RenewDeadline,
-		RetryPeriod:     RetryPeriod,
+		LeaseDuration:   tm.lease,
+		RenewDeadline:   tm.renew,
+		RetryPeriod:     tm.retry,
 		ReleaseOnCancel: true,
 		Name:            e.LeaseName,
 		Callbacks: leaderelection.LeaderCallbacks{
