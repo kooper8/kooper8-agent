@@ -12,12 +12,10 @@ import (
 	"testing"
 
 	"github.com/oper8-live/oper8-protocol/protocol"
-)
 
-func digestOf(b []byte) string {
-	sum := sha256.Sum256(b)
-	return "sha256:" + hex.EncodeToString(sum[:])
-}
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
 
 func TestHTTPChartFetcher(t *testing.T) {
 	chartData := []byte("not really a tgz, but the digest is what matters")
@@ -48,39 +46,31 @@ func TestHTTPChartFetcher(t *testing.T) {
 
 	// A private address is refused unless its host is allowed.
 	f := &HTTPChartFetcher{tlsConfig: tlsConf}
-	if _, err := f.Fetch(ctx, params("/web-1.0.0.tgz", digestOf(chartData))); err == nil || !strings.Contains(err.Error(), "not a public address") {
-		t.Fatalf("loopback: %v", err)
-	}
+	_, err := f.Fetch(ctx, params("/web-1.0.0.tgz", digestOf(chartData)))
+	require.ErrorContains(t, err, "not a public address", "loopback")
 
 	f = &HTTPChartFetcher{AllowedHosts: []string{host}, tlsConfig: tlsConf}
 	got, err := f.Fetch(ctx, params("/web-1.0.0.tgz", digestOf(chartData)))
-	if err != nil || string(got) != string(chartData) {
-		t.Fatalf("fetch: %q %v", got, err)
-	}
-	if _, err := f.Fetch(ctx, params("/web-1.0.0.tgz", digestOf([]byte("other")))); err == nil || !strings.Contains(err.Error(), "not the") {
-		t.Fatalf("digest mismatch: %v", err)
-	}
-	if _, err := f.Fetch(ctx, params("/redirect-http", digestOf(chartData))); err == nil || !strings.Contains(err.Error(), "non-https") {
-		t.Fatalf("redirect to http: %v", err)
-	}
+	require.NoError(t, err)
+	require.Equal(t, string(chartData), string(got))
+	_, err = f.Fetch(ctx, params("/web-1.0.0.tgz", digestOf([]byte("other"))))
+	require.ErrorContains(t, err, "not the", "digest mismatch")
+	_, err = f.Fetch(ctx, params("/redirect-http", digestOf(chartData)))
+	require.ErrorContains(t, err, "non-https", "redirect to http")
 	small := &HTTPChartFetcher{AllowedHosts: []string{host}, MaxBytes: 10, tlsConfig: tlsConf}
-	if _, err := small.Fetch(ctx, params("/web-1.0.0.tgz", digestOf(chartData))); err == nil || !strings.Contains(err.Error(), "over") {
-		t.Fatalf("size limit: %v", err)
-	}
+	_, err = small.Fetch(ctx, params("/web-1.0.0.tgz", digestOf(chartData)))
+	require.ErrorContains(t, err, "over", "size limit")
 	other := &HTTPChartFetcher{AllowedHosts: []string{"charts.example.com"}, tlsConfig: tlsConf}
-	if _, err := other.Fetch(ctx, params("/web-1.0.0.tgz", digestOf(chartData))); err == nil || !strings.Contains(err.Error(), "HELM_CHART_HOSTS") {
-		t.Fatalf("host allowlist: %v", err)
-	}
+	_, err = other.Fetch(ctx, params("/web-1.0.0.tgz", digestOf(chartData)))
+	require.ErrorContains(t, err, "HELM_CHART_HOSTS", "host allowlist")
 
 	// Credentials come from the agent's file, by URL prefix.
 	priv := &HTTPChartFetcher{AllowedHosts: []string{host}, tlsConfig: tlsConf,
 		Credentials: []HelmCredential{{URLPrefix: "https://elsewhere.example.com/", Username: "x", Password: "y"}, {URLPrefix: srv.URL + "/", Username: "u", Password: "p"}}}
-	if _, err := priv.Fetch(ctx, params("/web-1.0.0.tgz?private=1", digestOf(chartData))); err != nil {
-		t.Fatalf("private repo: %v", err)
-	}
-	if _, err := f.Fetch(ctx, params("/web-1.0.0.tgz?private=1", digestOf(chartData))); err == nil {
-		t.Fatal("private repo without credentials")
-	}
+	_, err = priv.Fetch(ctx, params("/web-1.0.0.tgz?private=1", digestOf(chartData)))
+	require.NoError(t, err, "private repo")
+	_, err = f.Fetch(ctx, params("/web-1.0.0.tgz?private=1", digestOf(chartData)))
+	require.Error(t, err, "private repo without credentials")
 }
 
 func TestPublicAddress(t *testing.T) {
@@ -92,8 +82,10 @@ func TestPublicAddress(t *testing.T) {
 		"[64:ff9b::a00:1]:443": false, "[64:ff9b::a9fe:a9fe]:80": false, "[2002:a00:1::]:443": false,
 		"[64:ff9b::5db8:d822]:443": true,
 	} {
-		if err := publicAddress(addr); (err == nil) != ok {
-			t.Errorf("%s: %v", addr, err)
+		if ok {
+			assert.NoError(t, publicAddress(addr), addr)
+		} else {
+			assert.Error(t, publicAddress(addr), addr)
 		}
 	}
 }
@@ -118,9 +110,7 @@ func TestCredentialFor(t *testing.T) {
 		if c := f.credentialFor(raw); c != nil {
 			got = c.Username
 		}
-		if got != want {
-			t.Errorf("%s: got %q, want %q", raw, got, want)
-		}
+		assert.Equal(t, want, got, raw)
 	}
 }
 
@@ -140,34 +130,33 @@ func TestRedirectDropsAuthorization(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet, origin.URL+"/x.tgz", nil)
 	req.SetBasicAuth("u", "p")
 	res, err := f.client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	res.Body.Close()
-	if gotAuth != "" {
-		t.Fatalf("Authorization forwarded across hosts: %q", gotAuth)
-	}
+	require.Empty(t, gotAuth, "Authorization forwarded across hosts")
 }
 
 func TestLoadHelmCredentials(t *testing.T) {
 	dir := t.TempDir()
-	if c, err := LoadHelmCredentials(dir + "/missing.yaml"); err != nil || c != nil {
-		t.Fatalf("missing file: %v %v", c, err)
-	}
+	c, err := LoadHelmCredentials(dir + "/missing.yaml")
+	require.NoError(t, err, "missing file")
+	require.Nil(t, c, "missing file")
 	path := dir + "/c.yaml"
 	write := func(s string) {
-		if err := writeFile(path, s); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, writeFile(path, s))
 	}
 	write("repositories:\n- urlPrefix: https://charts.example.com/\n  username: u\n  password: p\n")
-	if c, err := LoadHelmCredentials(path); err != nil || len(c) != 1 || c[0].Username != "u" {
-		t.Fatalf("load: %+v %v", c, err)
-	}
+	c, err = LoadHelmCredentials(path)
+	require.NoError(t, err)
+	require.Len(t, c, 1)
+	require.Equal(t, "u", c[0].Username)
 	write("repositories:\n- urlPrefix: http://charts.example.com/\n")
-	if _, err := LoadHelmCredentials(path); err == nil {
-		t.Fatal("an http prefix")
-	}
+	_, err = LoadHelmCredentials(path)
+	require.Error(t, err, "an http prefix")
+}
+
+func digestOf(b []byte) string {
+	sum := sha256.Sum256(b)
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 func writeFile(path, s string) error { return os.WriteFile(path, []byte(s), 0o600) }

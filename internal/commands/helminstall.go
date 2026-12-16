@@ -15,6 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/oper8-live/oper8-protocol/redact"
+
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chart/loader"
@@ -32,9 +35,6 @@ import (
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/yaml"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
-	"github.com/oper8-live/oper8-protocol/redact"
 )
 
 // helmSlot allows one Helm operation at a time: charts are held in memory.

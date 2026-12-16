@@ -14,11 +14,36 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
-
 	"github.com/oper8-live/oper8-protocol/protocol"
 	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
+
+	"github.com/coder/websocket"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestNegotiatesV2WithNewGateway(t *testing.T) {
+	s := runAgainst(t, protocol.Subprotocols)
+	require.Equal(t, protocol.SubprotocolV2, s.subprotocol)
+	require.Equal(t, websocket.MessageBinary, s.msgType)
+	require.Equal(t, "c1", s.hello.GetClusterId())
+	require.True(t, s.result.GetOk(), "result %v", s.result)
+}
+
+func TestFallsBackToV1WithOldGateway(t *testing.T) {
+	s := runAgainst(t, nil)
+	require.Empty(t, s.subprotocol)
+	require.Equal(t, websocket.MessageText, s.msgType)
+	require.Equal(t, "c1", s.hello.GetClusterId())
+	require.True(t, s.result.GetOk(), "result %v", s.result)
+}
+
+func TestV1OnlyGateway(t *testing.T) {
+	s := runAgainst(t, []string{protocol.SubprotocolV1})
+	require.Equal(t, protocol.SubprotocolV1, s.subprotocol)
+	require.Equal(t, websocket.MessageText, s.msgType)
+	require.True(t, s.result.GetOk(), "result %v", s.result)
+}
 
 // fakeGateway accepts one agent, offering the given subprotocols (nil acts
 // like a gateway built before v2), sends one command and reports what it saw.
@@ -47,8 +72,7 @@ func runAgainst(t *testing.T, offer []string) seen {
 		}
 		s.msgType = typ
 		f, err := codec.UnmarshalAgent(data)
-		if err != nil {
-			t.Errorf("hello: %v", err)
+		if !assert.NoError(t, err, "hello") {
 			return
 		}
 		s.hello = f.GetHello()
@@ -75,9 +99,8 @@ func runAgainst(t *testing.T, offer []string) seen {
 	defer srv.Close()
 
 	caFile := filepath.Join(t.TempDir(), "ca.crt")
-	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600)
+	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cl := &Client{
@@ -99,34 +122,7 @@ func runAgainst(t *testing.T, offer []string) seen {
 	case s := <-out:
 		return s
 	case <-ctx.Done():
-		t.Fatal("no command result")
+		require.FailNow(t, "no command result")
 		return seen{}
-	}
-}
-
-func TestNegotiatesV2WithNewGateway(t *testing.T) {
-	s := runAgainst(t, protocol.Subprotocols)
-	if s.subprotocol != protocol.SubprotocolV2 || s.msgType != websocket.MessageBinary {
-		t.Fatalf("negotiated %q, message type %v", s.subprotocol, s.msgType)
-	}
-	if s.hello.GetClusterId() != "c1" || !s.result.GetOk() {
-		t.Fatalf("hello %v result %v", s.hello, s.result)
-	}
-}
-
-func TestFallsBackToV1WithOldGateway(t *testing.T) {
-	s := runAgainst(t, nil)
-	if s.subprotocol != "" || s.msgType != websocket.MessageText {
-		t.Fatalf("negotiated %q, message type %v", s.subprotocol, s.msgType)
-	}
-	if s.hello.GetClusterId() != "c1" || !s.result.GetOk() {
-		t.Fatalf("hello %v result %v", s.hello, s.result)
-	}
-}
-
-func TestV1OnlyGateway(t *testing.T) {
-	s := runAgainst(t, []string{protocol.SubprotocolV1})
-	if s.subprotocol != protocol.SubprotocolV1 || s.msgType != websocket.MessageText || !s.result.GetOk() {
-		t.Fatalf("negotiated %q, type %v, result %v", s.subprotocol, s.msgType, s.result)
 	}
 }

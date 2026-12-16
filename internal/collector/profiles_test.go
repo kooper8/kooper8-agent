@@ -2,30 +2,20 @@ package collector
 
 import (
 	"encoding/json"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func mustJSON(t *testing.T, v any) string {
-	t.Helper()
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
 func TestEveryProfileHasAFixture(t *testing.T) {
 	fx := fixtures()
 	for _, p := range catalog() {
-		if _, ok := fx[p.Kind]; !ok {
-			t.Errorf("profile %s has no fixture: add one to fixtures_test.go before collecting it", p.Kind)
-		}
+		assert.Contains(t, fx, p.Kind, "profile %s has no fixture: add one to fixtures_test.go before collecting it", p.Kind)
 	}
 }
 
@@ -36,20 +26,12 @@ func TestProfilesStripPlantedSecrets(t *testing.T) {
 	for _, p := range catalog() {
 		t.Run(p.Kind, func(t *testing.T) {
 			full := fx[p.Kind]
-			if !strings.Contains(mustJSON(t, full), planted) {
-				t.Fatal("fixture has no planted secret, so this test proves nothing")
-			}
+			require.Contains(t, mustJSON(t, full), planted, "fixture has no planted secret, so this test proves nothing")
 			pruned := p.prune(full)
-			if s := mustJSON(t, pruned); strings.Contains(s, planted) {
-				t.Errorf("secret survives pruning, so the agent caches it: %s", s)
-			}
+			assert.NotContains(t, mustJSON(t, pruned), planted, "secret survives pruning, so the agent caches it")
 			sum, ok := p.summarize(full)
-			if !ok {
-				t.Fatal("summarize refused the fixture")
-			}
-			if s := mustJSON(t, sum); strings.Contains(s, planted) {
-				t.Errorf("secret in the wire object: %s", s)
-			}
+			require.True(t, ok, "summarize refused the fixture")
+			assert.NotContains(t, mustJSON(t, sum), planted, "secret in the wire object")
 		})
 	}
 }
@@ -62,12 +44,8 @@ func TestPruneKeepsSummary(t *testing.T) {
 		t.Run(p.Kind, func(t *testing.T) {
 			want, _ := p.summarize(fx[p.Kind])
 			got, ok := p.summarize(p.prune(fx[p.Kind]))
-			if !ok {
-				t.Fatal("summarize refused the pruned object")
-			}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("pruning changed the summary\n full:   %s\n pruned: %s", mustJSON(t, want), mustJSON(t, got))
-			}
+			require.True(t, ok, "summarize refused the pruned object")
+			assert.Equal(t, want, got, "pruning changed the summary")
 		})
 	}
 }
@@ -81,12 +59,8 @@ func TestPruneIsIdempotentAndPure(t *testing.T) {
 			full := fx[p.Kind]
 			before := mustJSON(t, full)
 			once := p.prune(full)
-			if mustJSON(t, full) != before {
-				t.Error("prune mutated its input")
-			}
-			if a, b := mustJSON(t, once), mustJSON(t, p.prune(once)); a != b {
-				t.Errorf("prune is not idempotent\n once:  %s\n twice: %s", a, b)
-			}
+			assert.Equal(t, before, mustJSON(t, full), "prune mutated its input")
+			assert.Equal(t, mustJSON(t, once), mustJSON(t, p.prune(once)), "prune is not idempotent")
 		})
 	}
 }
@@ -102,7 +76,7 @@ func TestSummariesCarryTheirFields(t *testing.T) {
 				return mustJSON(t, s)
 			}
 		}
-		t.Fatalf("no profile %s", kind)
+		require.FailNow(t, "no profile "+kind)
 		return ""
 	}
 	for kind, wants := range map[string][]string{
@@ -123,9 +97,7 @@ func TestSummariesCarryTheirFields(t *testing.T) {
 	} {
 		s := sum(kind)
 		for _, w := range wants {
-			if !strings.Contains(s, w) {
-				t.Errorf("%s summary lacks %s: %s", kind, w, s)
-			}
+			assert.Contains(t, s, w, "%s summary lacks %s", kind, w)
 		}
 	}
 }
@@ -134,9 +106,9 @@ func TestDeletionTimestampIsReported(t *testing.T) {
 	p := fullPod()
 	now := metav1.Now()
 	p.DeletionTimestamp = &now
-	if got := SanitizePod(prunePod(p)).DeletingAt; got == nil || !got.Equal(now.Time) {
-		t.Fatalf("deletingAt = %v, want %v", got, now)
-	}
+	got := SanitizePod(prunePod(p)).DeletingAt
+	require.NotNil(t, got, "deletingAt not set")
+	require.True(t, got.Equal(now.Time), "deletingAt = %v, want %v", got, now)
 }
 
 func TestPruneEvent(t *testing.T) {
@@ -148,12 +120,8 @@ func TestPruneEvent(t *testing.T) {
 		LastTimestamp:  t1,
 	}
 	pruned := pruneEvent(e)
-	if s := mustJSON(t, pruned); strings.Contains(s, planted) {
-		t.Errorf("secret survives event pruning: %s", s)
-	}
-	if !reflect.DeepEqual(SanitizeEvent(pruned), SanitizeEvent(e)) {
-		t.Error("pruning changed the event summary")
-	}
+	assert.NotContains(t, mustJSON(t, pruned), planted, "secret survives event pruning")
+	assert.Equal(t, SanitizeEvent(e), SanitizeEvent(pruned), "pruning changed the event summary")
 }
 
 func TestLastWriter(t *testing.T) {
@@ -167,10 +135,15 @@ func TestLastWriter(t *testing.T) {
 		{Manager: "kube-controller-manager", Operation: metav1.ManagedFieldsOperationUpdate, Time: at(9), Subresource: "status"},
 		{Manager: "no-time", Operation: metav1.ManagedFieldsOperationUpdate},
 	}
-	if got := lastWriter(entries); got == nil || got.Manager != "kubectl" {
-		t.Fatalf("last writer = %+v, want kubectl (scale counts, status does not)", got)
-	}
-	if got := lastWriter(entries[2:]); got != nil {
-		t.Fatalf("last writer of status-only entries = %+v", got)
-	}
+	got := lastWriter(entries)
+	require.NotNil(t, got, "want kubectl as last writer (scale counts, status does not)")
+	require.Equal(t, "kubectl", got.Manager, "scale counts, status does not")
+	require.Nil(t, lastWriter(entries[2:]), "last writer of status-only entries")
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	require.NoError(t, err)
+	return string(b)
 }

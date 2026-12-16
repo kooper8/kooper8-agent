@@ -10,14 +10,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oper8-live/oper8-agent/internal/collector"
+
+	"github.com/oper8-live/oper8-protocol/protocol"
+
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
-
-	"github.com/oper8-live/oper8-agent/internal/collector"
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 const revisionAnnotation = "deployment.kubernetes.io/revision"

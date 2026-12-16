@@ -9,20 +9,14 @@ import (
 	"strings"
 	"testing"
 
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
 	"github.com/oper8-live/oper8-protocol/protocol"
 	"github.com/oper8-live/oper8-protocol/redact"
-)
 
-func logPod() *corev1.Pod {
-	return &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: "web-1", Namespace: "default",
-			Annotations: map[string]string{"kubectl.kubernetes.io/default-container": "api"}},
-		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "proxy"}, {Name: "api"}}},
-	}
-}
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
 
 var logReader = protocol.Actor{User: "alice@corp.com", Groups: []string{"oncall"}}
 
@@ -30,30 +24,23 @@ func TestLogsTierIsSeparateFromWrite(t *testing.T) {
 	e, priv, _, _ := newExecutor(t, Policy{EnableWrite: true}, logPod())
 	e.Redactor, _ = redact.New(nil)
 	res := e.Handle(context.Background(), sign(t, priv, payload("read_logs", "default", "web-1")))
-	if res.OK || !strings.Contains(res.Error, "ENABLE_LOGS=false") {
-		t.Fatalf("logs with only write enabled: %+v", res)
-	}
+	require.False(t, res.OK, "logs with only write enabled")
+	require.Contains(t, res.Error, "ENABLE_LOGS=false", "logs with only write enabled")
 	e, priv, _, _ = newExecutor(t, Policy{EnableLogs: true}, logPod())
 	e.Redactor, _ = redact.New(nil)
 	res = e.Handle(context.Background(), sign(t, priv, payload("delete_pod", "default", "web-1")))
-	if res.OK || !strings.Contains(res.Error, "ENABLE_WRITE=false") {
-		t.Fatalf("write with only logs enabled: %+v", res)
-	}
-	if got := (Policy{EnableLogs: true}).Tiers(); fmt.Sprint(got) != "[read-meta read-logs]" {
-		t.Fatalf("tiers %v", got)
-	}
-	if got := (Policy{EnableLogs: true, EnableWrite: true}).Tiers(); fmt.Sprint(got) != "[read-meta read-logs write]" {
-		t.Fatalf("tiers %v", got)
-	}
+	require.False(t, res.OK, "write with only logs enabled")
+	require.Contains(t, res.Error, "ENABLE_WRITE=false", "write with only logs enabled")
+	require.Equal(t, []string{"read-meta", "read-logs"}, (Policy{EnableLogs: true}).Tiers())
+	require.Equal(t, []string{"read-meta", "read-logs", "write"}, (Policy{EnableLogs: true, EnableWrite: true}).Tiers())
 }
 
 func TestLogNamespaces(t *testing.T) {
 	e, priv, _, _ := newExecutor(t, Policy{EnableLogs: true, LogNamespaces: []string{"staging"}, WriteNamespaces: []string{"kube-system"}}, logPod())
 	e.Redactor, _ = redact.New(nil)
 	res := e.Handle(context.Background(), sign(t, priv, payload("read_logs", "kube-system", "coredns-1")))
-	if res.OK || !strings.Contains(res.Error, "LOG_NAMESPACES") {
-		t.Fatalf("got %+v", res)
-	}
+	require.False(t, res.OK)
+	require.Contains(t, res.Error, "LOG_NAMESPACES")
 }
 
 func TestReadLogs(t *testing.T) {
@@ -63,40 +50,32 @@ func TestReadLogs(t *testing.T) {
 
 	p := payload("read_logs", "default", "web-1")
 	p.Actor = &logReader
-	if res := e.Handle(context.Background(), sign(t, priv, p)); res.OK || !strings.Contains(res.Error, "no redactor") {
-		t.Fatalf("ran without a redactor: %+v", res)
-	}
+	res := e.Handle(context.Background(), sign(t, priv, p))
+	require.False(t, res.OK, "ran without a redactor")
+	require.Contains(t, res.Error, "no redactor", "ran without a redactor")
 
 	e.Redactor, _ = redact.New(nil)
 	p.Nonce, p.Params = "logs-nonce-00000002", map[string]string{"tailLines": "50", "previous": "false"}
-	res := e.Handle(context.Background(), sign(t, priv, p))
-	if !res.OK {
-		t.Fatalf("read_logs failed: %+v", res)
-	}
+	res = e.Handle(context.Background(), sign(t, priv, p))
+	require.True(t, res.OK, "read_logs failed: %+v", res)
 	var out LogResult
-	if err := json.Unmarshal([]byte(res.Output), &out); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, json.Unmarshal([]byte(res.Output), &out))
 	// The fake API server answers "fake logs"; the default container comes
 	// from the pod's annotation.
-	if out.Container != "api" || len(out.Lines) != 1 || out.Lines[0] != "fake logs" {
-		t.Fatalf("output %+v", out)
-	}
-	if (*actors)[len(*actors)-1].User != logReader.User {
-		t.Fatal("logs were not read as the requesting user")
-	}
-	if strings.Contains(agentLog.String(), "fake logs") || !strings.Contains(agentLog.String(), "bytes=") {
-		t.Fatalf("the agent's own log carries log content: %s", agentLog.String())
-	}
+	require.Equal(t, "api", out.Container)
+	require.Equal(t, []string{"fake logs"}, out.Lines)
+	require.NotEmpty(t, *actors)
+	require.Equal(t, logReader.User, (*actors)[len(*actors)-1].User, "logs were not read as the requesting user")
+	require.NotContains(t, agentLog.String(), "fake logs", "the agent's own log carries log content")
+	require.Contains(t, agentLog.String(), "bytes=")
 
 	for i, bad := range []map[string]string{
 		{"tailLines": "0"}, {"tailLines": "5001"}, {"sinceSeconds": "-1"}, {"previous": "maybe"},
 		{"container": "../etc"}, {"follow": "true"},
 	} {
 		p.Nonce, p.Params = fmt.Sprintf("logs-nonce-bad-%05d", i), bad
-		if res := e.Handle(context.Background(), sign(t, priv, p)); res.OK {
-			t.Errorf("accepted params %v", bad)
-		}
+		res := e.Handle(context.Background(), sign(t, priv, p))
+		assert.False(t, res.OK, "accepted params %v", bad)
 	}
 }
 
@@ -111,15 +90,13 @@ func TestProcessLogs(t *testing.T) {
 		"2026-12-03T10:00:04Z done\n"
 	res := processLogs([]byte(raw), r.Text)
 	joined := strings.Join(res.Lines, "\n")
-	if strings.Contains(joined, "PLANTED") || res.Redacted != 2 {
-		t.Fatalf("redaction: %d %q", res.Redacted, joined)
-	}
-	if !strings.Contains(joined, "starting") || res.Lines[len(res.Lines)-1] != "2026-12-03T10:00:04Z done" {
-		t.Fatalf("lines lost: %q", joined)
-	}
-	if !res.Truncated || !strings.Contains(joined, "…[line cut]") {
-		t.Fatal("long line not cut")
-	}
+	require.NotContains(t, joined, "PLANTED", "redaction")
+	require.Equal(t, 2, res.Redacted, "redaction")
+	require.Contains(t, joined, "starting", "lines lost")
+	require.NotEmpty(t, res.Lines)
+	require.Equal(t, "2026-12-03T10:00:04Z done", res.Lines[len(res.Lines)-1], "lines lost")
+	require.True(t, res.Truncated, "long line not cut")
+	require.Contains(t, joined, "…[line cut]", "long line not cut")
 
 	// More than fits: the newest lines are kept, under the cap.
 	var big strings.Builder
@@ -131,18 +108,27 @@ func TestProcessLogs(t *testing.T) {
 	for _, l := range res.Lines {
 		size += len(l) + 1
 	}
-	if !res.Truncated || size > MaxOutputBytes || !strings.HasPrefix(res.Lines[len(res.Lines)-1], "line 019999") {
-		t.Fatalf("cap: %d bytes, truncated=%v, last %q", size, res.Truncated, res.Lines[len(res.Lines)-1])
-	}
+	require.True(t, res.Truncated, "cap")
+	require.LessOrEqual(t, size, MaxOutputBytes, "cap")
+	require.NotEmpty(t, res.Lines)
+	require.True(t, strings.HasPrefix(res.Lines[len(res.Lines)-1], "line 019999"), "cap: last %q", res.Lines[len(res.Lines)-1])
 
 	// An answer over the fetch limit drops the partial last line.
 	over := strings.Repeat("z", 100) + "\n"
 	over = strings.Repeat(over, fetchLimitBytes/len(over)+2)
 	res = processLogs([]byte(over), r.Text)
-	if !res.Truncated || res.Lines[len(res.Lines)-1] != strings.Repeat("z", 100) {
-		t.Fatalf("fetch limit: last line %q", res.Lines[len(res.Lines)-1])
-	}
-	if got := processLogs(nil, r.Text); got.Lines == nil || len(got.Lines) != 0 {
-		t.Fatalf("empty logs: %+v", got)
+	require.True(t, res.Truncated, "fetch limit")
+	require.NotEmpty(t, res.Lines)
+	require.Equal(t, strings.Repeat("z", 100), res.Lines[len(res.Lines)-1], "fetch limit")
+	got := processLogs(nil, r.Text)
+	require.NotNil(t, got.Lines, "empty logs")
+	require.Empty(t, got.Lines, "empty logs")
+}
+
+func logPod() *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "web-1", Namespace: "default",
+			Annotations: map[string]string{"kubectl.kubernetes.io/default-container": "api"}},
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "proxy"}, {Name: "api"}}},
 	}
 }

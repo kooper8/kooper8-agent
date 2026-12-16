@@ -6,6 +6,7 @@ require (
 	github.com/coder/websocket v1.8.12
 	github.com/oper8-live/oper8-protocol v0.1.0
 	github.com/prometheus/client_golang v1.24.0
+	github.com/stretchr/testify v1.12.1
 	helm.sh/helm/v3 v3.22.2
 	k8s.io/api v0.37.1
 	k8s.io/apimachinery v0.37.1

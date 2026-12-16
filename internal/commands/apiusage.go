@@ -11,9 +11,9 @@ import (
 	"slices"
 	"strings"
 
-	"k8s.io/client-go/kubernetes"
-
 	"github.com/oper8-live/oper8-protocol/protocol"
+
+	"k8s.io/client-go/kubernetes"
 )
 
 // deprecatedLine matches e.g.

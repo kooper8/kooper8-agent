@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -30,15 +32,9 @@ func TestSanitizePodStripsSecrets(t *testing.T) {
 		}}},
 	}
 	out, err := json.Marshal(SanitizePod(pod))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(out), secret) {
-		t.Fatalf("secret leaked into sanitized output: %s", out)
-	}
-	if !strings.Contains(string(out), "corp/api:1.2.3") {
-		t.Fatal("expected image to be kept")
-	}
+	require.NoError(t, err)
+	require.NotContains(t, string(out), secret, "secret leaked into sanitized output")
+	require.Contains(t, string(out), "corp/api:1.2.3", "expected image to be kept")
 }
 
 func TestImageLocal(t *testing.T) {
@@ -47,9 +43,7 @@ func TestImageLocal(t *testing.T) {
 		"docker://" + d: true, d: true,
 		"docker-pullable://nginx@" + d: false, "docker.io/library/nginx@" + d: false, "": false,
 	} {
-		if got := imageLocal(in); got != want {
-			t.Errorf("imageLocal(%q) = %v, want %v", in, got, want)
-		}
+		assert.Equal(t, want, imageLocal(in), "imageLocal(%q)", in)
 	}
 }
 
@@ -59,9 +53,7 @@ func TestImageDigest(t *testing.T) {
 		"docker.io/library/nginx@" + d: d, d: d, "docker-pullable://nginx@" + d: d,
 		"": "", "nginx:1.25": "", "sha256:short": "", "sha256:" + strings.Repeat("zz", 32): "",
 	} {
-		if got := imageDigest(in); got != want {
-			t.Errorf("imageDigest(%q) = %q, want %q", in, got, want)
-		}
+		assert.Equal(t, want, imageDigest(in), "imageDigest(%q)", in)
 	}
 }
 
@@ -73,8 +65,8 @@ func TestPrunedPodKeepsImageDigest(t *testing.T) {
 	p.Status.ContainerStatuses[0].ImageID = "docker-pullable://registry.k8s.io/etcd@" + d
 	got := SanitizePod(prunePod(p))
 	for _, c := range got.Containers {
-		if c.Name == "api" && c.ImageDigest != d {
-			t.Fatalf("digest after pruning: %q", c.ImageDigest)
+		if c.Name == "api" {
+			require.Equal(t, d, c.ImageDigest, "digest after pruning")
 		}
 	}
 }

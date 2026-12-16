@@ -11,12 +11,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 const (
