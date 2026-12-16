@@ -10,6 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oper8-live/oper8-agent/internal/transport"
+
+	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
+
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -18,9 +22,6 @@ import (
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 	metadatafake "k8s.io/client-go/metadata/fake"
 	metricsfake "k8s.io/metrics/pkg/client/clientset/versioned/fake"
-
-	"github.com/oper8-live/oper8-agent/internal/transport"
-	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
 )
 
 func res(name, kind string, namespaced bool) metav1.APIResource {

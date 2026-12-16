@@ -8,14 +8,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/oper8-live/oper8-protocol/redact"
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
-	"github.com/oper8-live/oper8-protocol/redact"
 )
 
 func applyExecutor(t *testing.T, pol Policy) (*Executor, func(protocol.CommandPayload) protocol.CommandResult, *fake.Clientset) {

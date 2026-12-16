@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oper8-live/oper8-protocol/redact"
+
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stesting "k8s.io/client-go/testing"
-
-	"github.com/oper8-live/oper8-protocol/redact"
 )
 
 func TestForbiddenUnderImpersonationIsExplained(t *testing.T) {

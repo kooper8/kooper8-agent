@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chartutil"
@@ -19,8 +21,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 const testChartDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"

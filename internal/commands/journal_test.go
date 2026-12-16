@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -15,8 +17,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 const journalNS, journalName = "oper8", "oper8-commands"

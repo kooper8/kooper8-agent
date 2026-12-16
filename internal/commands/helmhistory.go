@@ -16,12 +16,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/yaml"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 const (

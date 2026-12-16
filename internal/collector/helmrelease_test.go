@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oper8-live/oper8-agent/internal/transport"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	fakediscovery "k8s.io/client-go/discovery/fake"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 	metadatafake "k8s.io/client-go/metadata/fake"
 	metricsfake "k8s.io/metrics/pkg/client/clientset/versioned/fake"
-
-	"github.com/oper8-live/oper8-agent/internal/transport"
 )
 
 func secretMeta(ns, name string, labels map[string]string) *metav1.PartialObjectMetadata {

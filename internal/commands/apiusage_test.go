@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	fakediscovery "k8s.io/client-go/discovery/fake"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 func TestParseDeprecated(t *testing.T) {

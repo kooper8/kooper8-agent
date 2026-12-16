@@ -14,12 +14,6 @@ import (
 	"syscall"
 	"time"
 
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/metadata"
-	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
-	metricsclient "k8s.io/metrics/pkg/client/clientset/versioned"
-
 	"github.com/oper8-live/oper8-agent/internal/collector"
 	"github.com/oper8-live/oper8-agent/internal/commands"
 	"github.com/oper8-live/oper8-agent/internal/config"
@@ -27,9 +21,16 @@ import (
 	"github.com/oper8-live/oper8-agent/internal/ha"
 	agentmetrics "github.com/oper8-live/oper8-agent/internal/metrics"
 	"github.com/oper8-live/oper8-agent/internal/transport"
+
 	"github.com/oper8-live/oper8-protocol/protocol"
 	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
 	"github.com/oper8-live/oper8-protocol/redact"
+
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/metadata"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
+	metricsclient "k8s.io/metrics/pkg/client/clientset/versioned"
 )
 
 func main() {

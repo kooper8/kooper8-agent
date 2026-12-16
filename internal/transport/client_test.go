@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
-
 	"github.com/oper8-live/oper8-protocol/protocol"
 	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
+
+	"github.com/coder/websocket"
 )
 
 // fakeGateway accepts one agent, offering the given subprotocols (nil acts
