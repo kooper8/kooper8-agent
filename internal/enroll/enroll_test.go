@@ -194,6 +194,34 @@ func TestRenewRotatesKey(t *testing.T) {
 	}
 }
 
+// Timers stop while a machine sleeps but the clock moves on: the renewal must
+// follow the clock, or the certificate expires before the timer fires.
+func TestRenewsAfterSleep(t *testing.T) {
+	f := newFakeCA(t) // certificates last an hour: renewal is due after 40 minutes
+	m := f.manager(t.TempDir(), "op8t_good")
+	var slept atomic.Int64
+	m.Now = func() time.Time { return time.Now().Add(time.Duration(slept.Load())) }
+	m.clockCheck = 10 * time.Millisecond
+	if err := m.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); m.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+
+	time.Sleep(200 * time.Millisecond)
+	if n := f.renewals.Load(); n != 0 {
+		t.Fatalf("renewed %d times before it was due", n)
+	}
+	slept.Store(int64(45 * time.Minute))
+	for deadline := time.Now().Add(5 * time.Second); f.renewals.Load() == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("not renewed after the machine slept past the renewal time")
+		}
+	}
+}
+
 // The control plane can issue agents' certificates from a CA other than the
 // gateway's. The agent accepts them only if its CA file has both.
 func TestSeparateAgentCA(t *testing.T) {

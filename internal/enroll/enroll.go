@@ -46,6 +46,8 @@ type Manager struct {
 	Log       *slog.Logger
 	Now       func() time.Time
 
+	clockCheck time.Duration // how often to look at the clock; default a minute
+
 	mu   sync.RWMutex
 	cert *tls.Certificate
 	leaf *x509.Certificate
@@ -87,6 +89,7 @@ func (m *Manager) Certificate() (*tls.Certificate, error) {
 	return m.cert, nil
 }
 
+// Run renews the certificate until ctx ends.
 func (m *Manager) Run(ctx context.Context) {
 	backoff := 30 * time.Second
 	for {
@@ -94,13 +97,10 @@ func (m *Manager) Run(ctx context.Context) {
 		leaf := m.leaf
 		m.mu.RUnlock()
 		renewAt := leaf.NotBefore.Add(leaf.NotAfter.Sub(leaf.NotBefore) * 2 / 3)
-		wait := renewAt.Sub(m.Now())
-		if wait > 0 {
+		if m.Now().Before(renewAt) {
 			m.Log.Info("next certificate renewal scheduled", "at", renewAt.UTC())
-			select {
-			case <-ctx.Done():
+			if !m.waitUntil(ctx, renewAt) {
 				return
-			case <-time.After(wait):
 			}
 		}
 		current, err := m.Certificate()
@@ -122,6 +122,30 @@ func (m *Manager) Run(ctx context.Context) {
 		case <-time.After(sleep):
 		}
 		backoff = min(backoff*2, 5*time.Minute)
+	}
+}
+
+// waitUntil waits for the wall clock to reach t, and reports false if ctx ends
+// first. Timers stop while a machine sleeps, so one long timer could fire
+// hours late, after the certificate expired: this looks at the clock again
+// every minute instead.
+func (m *Manager) waitUntil(ctx context.Context, t time.Time) bool {
+	every := m.clockCheck
+	if every <= 0 {
+		every = time.Minute
+	}
+	for {
+		// t comes from a certificate and has no monotonic reading, so this
+		// compares wall clocks.
+		wait := t.Sub(m.Now())
+		if wait <= 0 {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(min(wait, every)):
+		}
 	}
 }
 
