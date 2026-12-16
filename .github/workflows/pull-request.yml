@@ -59,7 +59,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
-      - run: go test -shuffle=on -count=3
+      - run: go test ./... -shuffle=on -count=3
 
   vulncheck:
     name: known vulnerabilities
