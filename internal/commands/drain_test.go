@@ -6,6 +6,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -16,9 +20,123 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
+
+func TestDrainDryRunSimulates(t *testing.T) {
+	_, run, cs, ev := drainFixture(t)
+	seen := recordOptions(cs)
+	m := decodeMutation(t, run(contract("drain_node", "", "n1", nil, func(p *protocol.CommandPayload) { p.DryRun, p.ResourceVersion = true, "5" })))
+	d := m.Drain
+	require.NotNil(t, d, "no drain report: %+v", m)
+	require.Len(t, d.Digest, 64, "no drain report: %+v", m)
+	var evict, skip []string
+	for _, p := range d.Evict {
+		evict = append(evict, p.Namespace+"/"+p.Name+":"+p.Reason)
+	}
+	for _, p := range d.Skip {
+		skip = append(skip, p.Name)
+	}
+	require.Equal(t, "shop/db-0:held up by a disruption budget,shop/web-1:,shop/web-2:", strings.Join(evict, ","))
+	require.Equal(t, "etcd-n1,fluentd,job-1", strings.Join(skip, ","))
+	require.Len(t, d.PDBs, 2)
+	assert.Equal(t, "db", d.PDBs[0].Name)
+	assert.True(t, d.PDBs[0].Blocks)
+	assert.Equal(t, "web", d.PDBs[1].Name)
+	assert.True(t, d.PDBs[1].Waits)
+	assert.False(t, d.PDBs[1].Blocks)
+	assert.Equal(t, "shop/web-1,shop/web-2", strings.Join(d.PDBs[1].Pods, ","))
+	require.Equal(t, false, field(t, m.Before, "unschedulable"), "node before %s", m.Before)
+	require.Equal(t, true, field(t, m.After, "unschedulable"), "node after %s", m.After)
+	require.Contains(t, m.Message, "evict 3 pod(s), leaving 3; 1 held up")
+	// Nothing changed: the cordon was a dry run, every eviction too.
+	for _, a := range *seen {
+		if pa, ok := a.(k8stesting.PatchActionImpl); ok {
+			require.NotEmpty(t, pa.GetPatchOptions().DryRun, "real patch in a dry run: %+v", pa)
+		}
+	}
+	for _, s := range ev.seen {
+		require.True(t, strings.HasSuffix(s, "(dry run)"), "real eviction in a dry run: %v", ev.seen)
+	}
+	pods, _ := cs.CoreV1().Pods("shop").List(context.Background(), metav1.ListOptions{})
+	require.Len(t, pods.Items, 5, "pods left")
+}
+
+func TestDrainRefuses(t *testing.T) {
+	bare := drainPod("debug", "shop", "n1", "", nil, nil)
+	_, run, _, _ := drainFixture(t, bare)
+	res := run(contract("drain_node", "", "n1", nil, func(p *protocol.CommandPayload) { p.DryRun = true }))
+	require.False(t, res.OK, "bare pod")
+	require.Contains(t, res.Error, "shop/debug is not managed by a controller", "bare pod")
+
+	scratch := drainPod("cache-1", "shop", "n1", "ReplicaSet", nil, func(p *corev1.Pod) {
+		p.Spec.Volumes = []corev1.Volume{{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
+	})
+	_, run, _, _ = drainFixture(t, scratch)
+	res = run(contract("drain_node", "", "n1", nil, func(p *protocol.CommandPayload) { p.DryRun = true }))
+	require.False(t, res.OK, "emptyDir")
+	require.Contains(t, res.Error, "emptyDir")
+	m := decodeMutation(t, run(contract("drain_node", "", "n1", map[string]string{"deleteEmptyDirData": "true"}, func(p *protocol.CommandPayload) { p.DryRun = true })))
+	require.Len(t, m.Drain.Evict, 4, "with deleteEmptyDirData")
+	for _, params := range []map[string]string{{"force": "true"}, {"deleteEmptyDirData": "yes"}, {"expectPods": "short"}} {
+		res := run(contract("drain_node", "", "n1", params, func(p *protocol.CommandPayload) { p.DryRun = true }))
+		require.False(t, res.OK, "params %v accepted", params)
+	}
+}
+
+func TestDrainExecutes(t *testing.T) {
+	old := drainWindow
+	drainWindow = 0 // one pass: the budget-held pod stays pending
+	t.Cleanup(func() { drainWindow = old })
+	_, run, cs, ev := drainFixture(t)
+	dry := decodeMutation(t, run(contract("drain_node", "", "n1", nil, func(p *protocol.CommandPayload) { p.DryRun = true })))
+
+	// The pods changed since the preview: nothing happens. (The fake
+	// clientset applies dry-run patches, so look at the calls.)
+	seen := recordOptions(cs)
+	stale := run(contract("drain_node", "", "n1", map[string]string{"expectPods": strings.Repeat("0", 64)}, func(p *protocol.CommandPayload) { p.ResourceVersion = "5" }))
+	require.False(t, stale.OK, "stale drain")
+	require.True(t, strings.HasPrefix(stale.Error, protocol.PreconditionFailed), "stale drain: %+v", stale)
+	require.Empty(t, *seen, "a stale drain changed something")
+	require.Len(t, ev.seen, 3, "a stale drain changed something")
+	unschedule := func(v bool) {
+		n, _ := cs.CoreV1().Nodes().Get(context.Background(), "n1", metav1.GetOptions{})
+		n.Spec.Unschedulable = v
+		_, _ = cs.CoreV1().Nodes().Update(context.Background(), n, metav1.UpdateOptions{})
+	}
+	unschedule(false)
+
+	ev.seen = nil
+	n0, _ := cs.CoreV1().Nodes().Get(context.Background(), "n1", metav1.GetOptions{})
+	m := decodeMutation(t, run(contract("drain_node", "", "n1", map[string]string{"expectPods": dry.Drain.Digest}, func(p *protocol.CommandPayload) { p.ResourceVersion = n0.ResourceVersion })))
+	n, _ := cs.CoreV1().Nodes().Get(context.Background(), "n1", metav1.GetOptions{})
+	require.True(t, n.Spec.Unschedulable, "node not cordoned")
+	require.Len(t, m.Drain.Evicted, 2)
+	require.Len(t, m.Drain.Pending, 1)
+	require.Equal(t, "db-0", m.Drain.Pending[0].Name)
+	require.Contains(t, m.Drain.Pending[0].Reason, "disruption budget")
+	require.Contains(t, m.Message, "evicted 2 of 3 pod(s); 1 still on the node")
+	// Only evictions, never a direct delete; the DaemonSet and static pods stay.
+	for _, s := range ev.seen {
+		require.NotContains(t, s, "fluentd", "evicted a pod it should leave: %v", ev.seen)
+		require.NotContains(t, s, "etcd", "evicted a pod it should leave: %v", ev.seen)
+		require.NotContains(t, s, "web-3", "evicted a pod it should leave: %v", ev.seen)
+	}
+	for _, a := range cs.Actions() {
+		if a.GetVerb() == "delete" && a.GetResource().Resource == "pods" && a.GetSubresource() == "" {
+			_, isTracker := a.(k8stesting.DeleteActionImpl)
+			require.False(t, isTracker, "direct pod delete: %+v", a)
+		}
+	}
+	_, err := cs.CoreV1().Pods("kube-system").Get(context.Background(), "fluentd", metav1.GetOptions{})
+	require.NoError(t, err, "DaemonSet pod gone")
+}
+
+func TestDrainIsClusterScoped(t *testing.T) {
+	e, priv, _, _ := newExecutor(t, Policy{EnableWrite: true, WriteNamespaces: []string{"shop"}}, drainNodeObj())
+	res := e.Handle(context.Background(), sign(t, priv, contract("drain_node", "", "n1", nil, func(p *protocol.CommandPayload) { p.DryRun = true })))
+	require.False(t, res.OK, "namespace-limited install")
+	require.Contains(t, res.Error, "cluster-scoped", "namespace-limited install")
+}
 
 func drainPod(name, ns, node, ownerKind string, lbls map[string]string, mod func(*corev1.Pod)) *corev1.Pod {
 	p := &corev1.Pod{
@@ -105,140 +223,4 @@ func drainFixture(t *testing.T, extra ...any) (*Executor, func(protocol.CommandP
 		return e.Handle(context.Background(), sign(t, priv, p))
 	}
 	return e, run, cs, ev
-}
-
-func TestDrainDryRunSimulates(t *testing.T) {
-	_, run, cs, ev := drainFixture(t)
-	seen := recordOptions(cs)
-	m := decodeMutation(t, run(contract("drain_node", "", "n1", nil, func(p *protocol.CommandPayload) { p.DryRun, p.ResourceVersion = true, "5" })))
-	d := m.Drain
-	if d == nil || len(d.Digest) != 64 {
-		t.Fatalf("no drain report: %+v", m)
-	}
-	var evict, skip []string
-	for _, p := range d.Evict {
-		evict = append(evict, p.Namespace+"/"+p.Name+":"+p.Reason)
-	}
-	for _, p := range d.Skip {
-		skip = append(skip, p.Name)
-	}
-	if strings.Join(evict, ",") != "shop/db-0:held up by a disruption budget,shop/web-1:,shop/web-2:" {
-		t.Fatalf("evict: %v", evict)
-	}
-	if strings.Join(skip, ",") != "etcd-n1,fluentd,job-1" {
-		t.Fatalf("skip: %v", skip)
-	}
-	if len(d.PDBs) != 2 || d.PDBs[0].Name != "db" || !d.PDBs[0].Blocks || d.PDBs[1].Name != "web" || !d.PDBs[1].Waits || d.PDBs[1].Blocks ||
-		strings.Join(d.PDBs[1].Pods, ",") != "shop/web-1,shop/web-2" {
-		t.Fatalf("pdbs: %+v", d.PDBs)
-	}
-	if field(t, m.Before, "unschedulable") != false || field(t, m.After, "unschedulable") != true {
-		t.Fatalf("node before %s after %s", m.Before, m.After)
-	}
-	if !strings.Contains(m.Message, "evict 3 pod(s), leaving 3; 1 held up") {
-		t.Fatalf("message: %s", m.Message)
-	}
-	// Nothing changed: the cordon was a dry run, every eviction too.
-	for _, a := range *seen {
-		if pa, ok := a.(k8stesting.PatchActionImpl); ok && len(pa.GetPatchOptions().DryRun) == 0 {
-			t.Fatalf("real patch in a dry run: %+v", pa)
-		}
-	}
-	for _, s := range ev.seen {
-		if !strings.HasSuffix(s, "(dry run)") {
-			t.Fatalf("real eviction in a dry run: %v", ev.seen)
-		}
-	}
-	if pods, _ := cs.CoreV1().Pods("shop").List(context.Background(), metav1.ListOptions{}); len(pods.Items) != 5 {
-		t.Fatalf("pods left: %d", len(pods.Items))
-	}
-}
-
-func TestDrainRefuses(t *testing.T) {
-	bare := drainPod("debug", "shop", "n1", "", nil, nil)
-	_, run, _, _ := drainFixture(t, bare)
-	res := run(contract("drain_node", "", "n1", nil, func(p *protocol.CommandPayload) { p.DryRun = true }))
-	if res.OK || !strings.Contains(res.Error, "shop/debug is not managed by a controller") {
-		t.Fatalf("bare pod: %+v", res)
-	}
-
-	scratch := drainPod("cache-1", "shop", "n1", "ReplicaSet", nil, func(p *corev1.Pod) {
-		p.Spec.Volumes = []corev1.Volume{{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
-	})
-	_, run, _, _ = drainFixture(t, scratch)
-	res = run(contract("drain_node", "", "n1", nil, func(p *protocol.CommandPayload) { p.DryRun = true }))
-	if res.OK || !strings.Contains(res.Error, "emptyDir") {
-		t.Fatalf("emptyDir: %+v", res)
-	}
-	m := decodeMutation(t, run(contract("drain_node", "", "n1", map[string]string{"deleteEmptyDirData": "true"}, func(p *protocol.CommandPayload) { p.DryRun = true })))
-	if len(m.Drain.Evict) != 4 {
-		t.Fatalf("with deleteEmptyDirData: %+v", m.Drain.Evict)
-	}
-	for _, params := range []map[string]string{{"force": "true"}, {"deleteEmptyDirData": "yes"}, {"expectPods": "short"}} {
-		if res := run(contract("drain_node", "", "n1", params, func(p *protocol.CommandPayload) { p.DryRun = true })); res.OK {
-			t.Fatalf("params %v accepted", params)
-		}
-	}
-}
-
-func TestDrainExecutes(t *testing.T) {
-	old := drainWindow
-	drainWindow = 0 // one pass: the budget-held pod stays pending
-	t.Cleanup(func() { drainWindow = old })
-	_, run, cs, ev := drainFixture(t)
-	dry := decodeMutation(t, run(contract("drain_node", "", "n1", nil, func(p *protocol.CommandPayload) { p.DryRun = true })))
-
-	// The pods changed since the preview: nothing happens. (The fake
-	// clientset applies dry-run patches, so look at the calls.)
-	seen := recordOptions(cs)
-	stale := run(contract("drain_node", "", "n1", map[string]string{"expectPods": strings.Repeat("0", 64)}, func(p *protocol.CommandPayload) { p.ResourceVersion = "5" }))
-	if stale.OK || !strings.HasPrefix(stale.Error, protocol.PreconditionFailed) {
-		t.Fatalf("stale drain: %+v", stale)
-	}
-	if len(*seen) != 0 || len(ev.seen) != 3 {
-		t.Fatalf("a stale drain changed something: %v %v", *seen, ev.seen)
-	}
-	unschedule := func(v bool) {
-		n, _ := cs.CoreV1().Nodes().Get(context.Background(), "n1", metav1.GetOptions{})
-		n.Spec.Unschedulable = v
-		_, _ = cs.CoreV1().Nodes().Update(context.Background(), n, metav1.UpdateOptions{})
-	}
-	unschedule(false)
-
-	ev.seen = nil
-	n0, _ := cs.CoreV1().Nodes().Get(context.Background(), "n1", metav1.GetOptions{})
-	m := decodeMutation(t, run(contract("drain_node", "", "n1", map[string]string{"expectPods": dry.Drain.Digest}, func(p *protocol.CommandPayload) { p.ResourceVersion = n0.ResourceVersion })))
-	if n, _ := cs.CoreV1().Nodes().Get(context.Background(), "n1", metav1.GetOptions{}); !n.Spec.Unschedulable {
-		t.Fatal("node not cordoned")
-	}
-	if len(m.Drain.Evicted) != 2 || len(m.Drain.Pending) != 1 || m.Drain.Pending[0].Name != "db-0" || !strings.Contains(m.Drain.Pending[0].Reason, "disruption budget") {
-		t.Fatalf("outcome: evicted %+v pending %+v", m.Drain.Evicted, m.Drain.Pending)
-	}
-	if !strings.Contains(m.Message, "evicted 2 of 3 pod(s); 1 still on the node") {
-		t.Fatalf("message: %s", m.Message)
-	}
-	// Only evictions, never a direct delete; the DaemonSet and static pods stay.
-	for _, s := range ev.seen {
-		if strings.Contains(s, "fluentd") || strings.Contains(s, "etcd") || strings.Contains(s, "web-3") {
-			t.Fatalf("evicted a pod it should leave: %v", ev.seen)
-		}
-	}
-	for _, a := range cs.Actions() {
-		if a.GetVerb() == "delete" && a.GetResource().Resource == "pods" && a.GetSubresource() == "" {
-			if _, isTracker := a.(k8stesting.DeleteActionImpl); isTracker {
-				t.Fatalf("direct pod delete: %+v", a)
-			}
-		}
-	}
-	if _, err := cs.CoreV1().Pods("kube-system").Get(context.Background(), "fluentd", metav1.GetOptions{}); err != nil {
-		t.Fatal("DaemonSet pod gone")
-	}
-}
-
-func TestDrainIsClusterScoped(t *testing.T) {
-	e, priv, _, _ := newExecutor(t, Policy{EnableWrite: true, WriteNamespaces: []string{"shop"}}, drainNodeObj())
-	res := e.Handle(context.Background(), sign(t, priv, contract("drain_node", "", "n1", nil, func(p *protocol.CommandPayload) { p.DryRun = true })))
-	if res.OK || !strings.Contains(res.Error, "cluster-scoped") {
-		t.Fatalf("namespace-limited install: %+v", res)
-	}
 }

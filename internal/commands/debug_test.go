@@ -8,6 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -16,9 +20,142 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
+
+var debugOn = Policy{EnableWrite: true, EnableDebug: true, DebugImages: []string{"busybox:1.37"}, DebugMaxMinutes: 30}
+
+func TestDebugRefusals(t *testing.T) {
+	run, _ := debugExecutor(t, Policy{EnableWrite: true})
+	res := run(contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), nil))
+	require.False(t, res.OK, "off")
+	require.Contains(t, res.Error, "ENABLE_DEBUG", "off")
+	imp := debugOn
+	imp.ImpersonateActors = true
+	require.NotContains(t, imp.Tiers(), protocol.TierDebug, "the debug tier under impersonation")
+	ns := debugOn
+	ns.DebugNamespaces = []string{"other"}
+	run, _ = debugExecutor(t, ns)
+	res = run(contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), nil))
+	require.False(t, res.OK, "namespace")
+	require.Contains(t, res.Error, "DEBUG_NAMESPACES", "namespace")
+	run, _ = debugExecutor(t, debugOn)
+	for want, c := range map[string]protocol.CommandPayload{
+		"DEBUG_IMAGES":          contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { p["image"] = "alpine:3" }), nil),
+		"DEBUG_MAX_MINUTES":     contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { p["minutes"] = "45" }), nil),
+		"minutes must be 1-60":  contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { p["minutes"] = "600" }), nil),
+		"system user":           contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { p["user"] = "system:admin" }), nil),
+		"no user":               contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { delete(p, "user") }), nil),
+		"no param":              contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { p["command"] = "rm -rf /" }), nil),
+		`no container "db"`:     contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { p["target"] = "db" }), nil),
+		"host's":                contract(protocol.ActionDebugPod, "shop", "agent-x", debugParams(nil), nil),
+		"only as a change plan": contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), func(p *protocol.CommandPayload) { p.Plan = "" }),
+	} {
+		res := run(c)
+		assert.False(t, res.OK, want)
+		assert.Contains(t, res.Error, want)
+	}
+}
+
+func TestDebugSession(t *testing.T) {
+	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	debugNow = func() time.Time { return t0 }
+	t.Cleanup(func() { debugNow = time.Now })
+	run, cs := debugExecutor(t, debugOn)
+	ctx := context.Background()
+
+	// The dry run changes nothing and says what would happen.
+	m := decodeMutation(t, run(contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), func(p *protocol.CommandPayload) { p.DryRun = true })))
+	d := m.Debug
+	require.NotNil(t, d, "report")
+	assert.Equal(t, "ana@example.com", d.User)
+	assert.Equal(t, "oper8-debug-abc123def", d.Container)
+	assert.Equal(t, 10, d.Minutes)
+	assert.True(t, d.ExpiresAt.Equal(t0.Add(10*time.Minute)), "expiresAt: %v", d.ExpiresAt)
+	assert.Contains(t, d.Attach, "kubectl attach -it -n shop web-1 -c oper8-debug-abc123def")
+	_, err := cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{})
+	require.Error(t, err, "the dry run granted access")
+	p, _ := cs.CoreV1().Pods("shop").Get(ctx, "web-1", metav1.GetOptions{})
+	require.Empty(t, p.Spec.EphemeralContainers, "the dry run added a container")
+
+	m = decodeMutation(t, run(contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), nil)))
+	pod, _ := cs.CoreV1().Pods("shop").Get(ctx, "web-1", metav1.GetOptions{})
+	require.Len(t, pod.Spec.EphemeralContainers, 1)
+	ec := pod.Spec.EphemeralContainers[0]
+	sc := ec.SecurityContext
+	assert.Equal(t, "busybox:1.37", ec.Image)
+	assert.Equal(t, "app", ec.TargetContainerName)
+	assert.Equal(t, "timeout -s KILL 600 sh", strings.Join(ec.Command, " "))
+	assert.True(t, ec.Stdin)
+	assert.True(t, ec.TTY)
+	assert.Empty(t, ec.VolumeMounts)
+	assert.Empty(t, ec.Env)
+	assert.Equal(t, int64(65534), *sc.RunAsUser)
+	assert.True(t, *sc.RunAsNonRoot)
+	assert.False(t, *sc.Privileged)
+	assert.False(t, *sc.AllowPrivilegeEscalation)
+	assert.True(t, *sc.ReadOnlyRootFilesystem)
+	assert.Len(t, sc.Capabilities.Drop, 1)
+	assert.Empty(t, sc.Capabilities.Add)
+	role, err := cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{})
+	require.NoError(t, err)
+	for _, r := range role.Rules {
+		require.Equal(t, []string{"web-1"}, r.ResourceNames, "the role is not limited to the pod: %+v", role.Rules)
+		for _, v := range r.Verbs {
+			require.True(t, v == "get" || (v == "create" && r.Resources[0] == "pods/attach"), "verb %s on %v", v, r.Resources)
+		}
+	}
+	require.Equal(t, "2026-12-03T10:10:00Z", role.Annotations[protocol.DebugExpiresAnnot], "expiry")
+	b, err := cs.RbacV1().RoleBindings("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Len(t, b.Subjects, 1)
+	require.Equal(t, "User", b.Subjects[0].Kind)
+	require.Equal(t, "ana@example.com", b.Subjects[0].Name)
+	require.Equal(t, "Role", b.RoleRef.Kind)
+	// The same session again: refused.
+	res := run(contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), nil))
+	require.False(t, res.OK, "a session twice")
+
+	// The reaper leaves it until it expires, then deletes it.
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	reapOnce(ctx, cs, "", log)
+	_, err = cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{})
+	require.NoError(t, err, "reaped before expiry")
+	debugNow = func() time.Time { return t0.Add(11 * time.Minute) }
+	reapOnce(ctx, cs, "", log)
+	_, err = cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{})
+	require.Error(t, err, "an expired role kept")
+	_, err = cs.RbacV1().RoleBindings("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{})
+	require.Error(t, err, "an expired binding kept")
+	// end_debug after expiry: nothing to do, and it says so.
+	m = decodeMutation(t, run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "abc123def"}, nil)))
+	require.True(t, m.Debug.Ended, "end after expiry")
+	require.Contains(t, m.Message, "already gone", "end after expiry")
+	require.NotEqual(t, "null", string(m.After), "end after expiry")
+}
+
+func TestEndDebug(t *testing.T) {
+	debugNow = func() time.Time { return time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC) }
+	t.Cleanup(func() { debugNow = time.Now })
+	run, cs := debugExecutor(t, debugOn)
+	ctx := context.Background()
+	decodeMutation(t, run(contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), nil)))
+	res := run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "abc123def", "user": "x"}, nil))
+	require.False(t, res.OK, "end_debug with extra params")
+	res = run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "abc123def"}, func(p *protocol.CommandPayload) { p.ResourceVersion = "1" }))
+	require.False(t, res.OK, "end_debug with a resourceVersion")
+	m := decodeMutation(t, run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "abc123def"}, func(p *protocol.CommandPayload) { p.DryRun = true })))
+	require.Contains(t, m.Message, "would end ana@example.com", "dry run")
+	_, err := cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{})
+	require.NoError(t, err, "the dry run ended it")
+	m = decodeMutation(t, run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "abc123def"}, nil)))
+	require.Contains(t, m.Message, "can no longer attach", "end")
+	_, err = cs.RbacV1().RoleBindings("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{})
+	require.Error(t, err, "binding kept")
+	// A role with the name that is not the session's is not touched.
+	_, _ = cs.RbacV1().Roles("shop").Create(ctx, rbacRole("oper8-debug-zzz999zzz"), metav1.CreateOptions{})
+	res = run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "zzz999zzz"}, nil))
+	require.False(t, res.OK, "deleted a role that is not a session's")
+}
 
 func debugExecutor(t *testing.T, pol Policy) (func(protocol.CommandPayload) protocol.CommandResult, *fake.Clientset) {
 	t.Helper()
@@ -48,170 +185,12 @@ func debugExecutor(t *testing.T, pol Policy) (func(protocol.CommandPayload) prot
 	}, cs
 }
 
-var debugOn = Policy{EnableWrite: true, EnableDebug: true, DebugImages: []string{"busybox:1.37"}, DebugMaxMinutes: 30}
-
 func debugParams(mod func(map[string]string)) map[string]string {
 	p := map[string]string{"image": "busybox:1.37", "target": "app", "minutes": "10", "user": "ana@example.com", "session": "abc123def"}
 	if mod != nil {
 		mod(p)
 	}
 	return p
-}
-
-func TestDebugRefusals(t *testing.T) {
-	run, _ := debugExecutor(t, Policy{EnableWrite: true})
-	if res := run(contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), nil)); res.OK || !strings.Contains(res.Error, "ENABLE_DEBUG") {
-		t.Fatalf("off: %+v", res)
-	}
-	imp := debugOn
-	imp.ImpersonateActors = true
-	if contains(imp.Tiers(), protocol.TierDebug) {
-		t.Fatal("the debug tier under impersonation")
-	}
-	ns := debugOn
-	ns.DebugNamespaces = []string{"other"}
-	run, _ = debugExecutor(t, ns)
-	if res := run(contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), nil)); res.OK || !strings.Contains(res.Error, "DEBUG_NAMESPACES") {
-		t.Fatalf("namespace: %+v", res)
-	}
-	run, _ = debugExecutor(t, debugOn)
-	for want, c := range map[string]protocol.CommandPayload{
-		"DEBUG_IMAGES":          contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { p["image"] = "alpine:3" }), nil),
-		"DEBUG_MAX_MINUTES":     contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { p["minutes"] = "45" }), nil),
-		"minutes must be 1-60":  contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { p["minutes"] = "600" }), nil),
-		"system user":           contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { p["user"] = "system:admin" }), nil),
-		"no user":               contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { delete(p, "user") }), nil),
-		"no param":              contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { p["command"] = "rm -rf /" }), nil),
-		`no container "db"`:     contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(func(p map[string]string) { p["target"] = "db" }), nil),
-		"host's":                contract(protocol.ActionDebugPod, "shop", "agent-x", debugParams(nil), nil),
-		"only as a change plan": contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), func(p *protocol.CommandPayload) { p.Plan = "" }),
-	} {
-		if res := run(c); res.OK || !strings.Contains(res.Error, want) {
-			t.Errorf("%s: %+v", want, res)
-		}
-	}
-}
-
-func contains(l []string, s string) bool {
-	for _, x := range l {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
-
-func TestDebugSession(t *testing.T) {
-	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
-	debugNow = func() time.Time { return t0 }
-	t.Cleanup(func() { debugNow = time.Now })
-	run, cs := debugExecutor(t, debugOn)
-	ctx := context.Background()
-
-	// The dry run changes nothing and says what would happen.
-	m := decodeMutation(t, run(contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), func(p *protocol.CommandPayload) { p.DryRun = true })))
-	if d := m.Debug; d == nil || d.User != "ana@example.com" || d.Container != "oper8-debug-abc123def" || d.Minutes != 10 ||
-		!d.ExpiresAt.Equal(t0.Add(10*time.Minute)) || !strings.Contains(d.Attach, "kubectl attach -it -n shop web-1 -c oper8-debug-abc123def") {
-		t.Fatalf("report: %+v", m.Debug)
-	}
-	if _, err := cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{}); err == nil {
-		t.Fatal("the dry run granted access")
-	}
-	if p, _ := cs.CoreV1().Pods("shop").Get(ctx, "web-1", metav1.GetOptions{}); len(p.Spec.EphemeralContainers) != 0 {
-		t.Fatal("the dry run added a container")
-	}
-
-	m = decodeMutation(t, run(contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), nil)))
-	pod, _ := cs.CoreV1().Pods("shop").Get(ctx, "web-1", metav1.GetOptions{})
-	if len(pod.Spec.EphemeralContainers) != 1 {
-		t.Fatalf("ephemeral containers: %+v", pod.Spec.EphemeralContainers)
-	}
-	ec := pod.Spec.EphemeralContainers[0]
-	sc := ec.SecurityContext
-	if ec.Image != "busybox:1.37" || ec.TargetContainerName != "app" || strings.Join(ec.Command, " ") != "timeout -s KILL 600 sh" ||
-		!ec.Stdin || !ec.TTY || len(ec.VolumeMounts) != 0 || len(ec.Env) != 0 ||
-		*sc.RunAsUser != 65534 || !*sc.RunAsNonRoot || *sc.Privileged || *sc.AllowPrivilegeEscalation || !*sc.ReadOnlyRootFilesystem ||
-		len(sc.Capabilities.Drop) != 1 || len(sc.Capabilities.Add) != 0 {
-		t.Fatalf("container: %+v %+v", ec, sc)
-	}
-	role, err := cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range role.Rules {
-		if len(r.ResourceNames) != 1 || r.ResourceNames[0] != "web-1" {
-			t.Fatalf("the role is not limited to the pod: %+v", role.Rules)
-		}
-		for _, v := range r.Verbs {
-			if v != "get" && !(v == "create" && r.Resources[0] == "pods/attach") {
-				t.Fatalf("verb %s on %v", v, r.Resources)
-			}
-		}
-	}
-	if role.Annotations[protocol.DebugExpiresAnnot] != "2026-12-03T10:10:00Z" {
-		t.Fatalf("expiry: %v", role.Annotations)
-	}
-	b, err := cs.RbacV1().RoleBindings("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{})
-	if err != nil || len(b.Subjects) != 1 || b.Subjects[0].Kind != "User" || b.Subjects[0].Name != "ana@example.com" || b.RoleRef.Kind != "Role" {
-		t.Fatalf("binding: %+v %v", b, err)
-	}
-	// The same session again: refused.
-	if res := run(contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), nil)); res.OK {
-		t.Fatal("a session twice")
-	}
-
-	// The reaper leaves it until it expires, then deletes it.
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	reapOnce(ctx, cs, "", log)
-	if _, err := cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{}); err != nil {
-		t.Fatal("reaped before expiry")
-	}
-	debugNow = func() time.Time { return t0.Add(11 * time.Minute) }
-	reapOnce(ctx, cs, "", log)
-	if _, err := cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{}); err == nil {
-		t.Fatal("an expired role kept")
-	}
-	if _, err := cs.RbacV1().RoleBindings("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{}); err == nil {
-		t.Fatal("an expired binding kept")
-	}
-	// end_debug after expiry: nothing to do, and it says so.
-	m = decodeMutation(t, run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "abc123def"}, nil)))
-	if !m.Debug.Ended || !strings.Contains(m.Message, "already gone") || string(m.After) == "null" {
-		t.Fatalf("end after expiry: %+v", m)
-	}
-}
-
-func TestEndDebug(t *testing.T) {
-	debugNow = func() time.Time { return time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC) }
-	t.Cleanup(func() { debugNow = time.Now })
-	run, cs := debugExecutor(t, debugOn)
-	ctx := context.Background()
-	decodeMutation(t, run(contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), nil)))
-	if res := run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "abc123def", "user": "x"}, nil)); res.OK {
-		t.Fatal("end_debug with extra params")
-	}
-	if res := run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "abc123def"}, func(p *protocol.CommandPayload) { p.ResourceVersion = "1" })); res.OK {
-		t.Fatal("end_debug with a resourceVersion")
-	}
-	m := decodeMutation(t, run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "abc123def"}, func(p *protocol.CommandPayload) { p.DryRun = true })))
-	if !strings.Contains(m.Message, "would end ana@example.com") {
-		t.Fatalf("dry run: %s", m.Message)
-	}
-	if _, err := cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{}); err != nil {
-		t.Fatal("the dry run ended it")
-	}
-	m = decodeMutation(t, run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "abc123def"}, nil)))
-	if !strings.Contains(m.Message, "can no longer attach") {
-		t.Fatalf("end: %s", m.Message)
-	}
-	if _, err := cs.RbacV1().RoleBindings("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{}); err == nil {
-		t.Fatal("binding kept")
-	}
-	// A role with the name that is not the session's is not touched.
-	_, _ = cs.RbacV1().Roles("shop").Create(ctx, rbacRole("oper8-debug-zzz999zzz"), metav1.CreateOptions{})
-	if res := run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "zzz999zzz"}, nil)); res.OK {
-		t.Fatal("deleted a role that is not a session's")
-	}
 }
 
 func rbacRole(name string) *rbacv1.Role {

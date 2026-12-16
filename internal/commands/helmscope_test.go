@@ -2,9 +2,9 @@ package commands
 
 import (
 	"bytes"
-	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
@@ -32,14 +32,12 @@ func TestScopeCheck(t *testing.T) {
 			s := scopeCheck{env: env, policy: Policy{HelmAllowClusterScoped: tc.clusterScope}, namespace: "shop"}
 			in := bytes.NewBufferString(tc.manifest)
 			out, err := s.Run(in)
-			switch {
-			case tc.wantErr == "" && err != nil:
-				t.Fatalf("unexpected error: %v", err)
-			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
-				t.Fatalf("got %v, want error containing %q", err, tc.wantErr)
-			case tc.wantErr == "" && out.String() != tc.manifest:
-				t.Fatalf("manifest changed: %q", out.String())
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
 			}
+			require.NoError(t, err)
+			require.Equal(t, tc.manifest, out.String(), "manifest changed")
 		})
 	}
 }

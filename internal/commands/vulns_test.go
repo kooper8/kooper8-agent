@@ -11,10 +11,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 const reportPage1 = `{"metadata":{"continue":"p2"},"items":[{"metadata":{"namespace":"shop","labels":{
@@ -31,6 +33,84 @@ const reportPage1 = `{"metadata":{"continue":"p2"},"items":[{"metadata":{"namesp
 const reportPage2 = `{"metadata":{},"items":[{"metadata":{"namespace":"db","labels":{"trivy-operator.resource.kind":"StatefulSet","trivy-operator.resource.name":"pg"}},
  "report":{"artifact":{"repository":"postgres","tag":"16","digest":"not-a-digest"},"summary":{},"vulnerabilities":[]}}]}`
 
+func TestVulnReportsCommand(t *testing.T) {
+	run := func(cs kubernetes.Interface, params map[string]string) (protocol.CommandResult, protocol.VulnReports) {
+		v, priv := newVerifier(t)
+		var asked []*protocol.Actor
+		e := &Executor{Verifier: v, Policy: Policy{ImpersonateActors: true},
+			Clients: func(a *protocol.Actor) (kubernetes.Interface, error) { asked = append(asked, a); return cs, nil },
+			Log:     slog.New(slog.NewTextHandler(io.Discard, nil))}
+		p := payload(protocol.ActionVulnReports, "", "cluster")
+		p.Actor, p.Params = &protocol.Actor{User: "ana@example.com"}, params
+		res := e.Handle(context.Background(), sign(t, priv, p))
+		if len(asked) > 0 {
+			require.Nil(t, asked[0], "ran as %v, not the agent", asked[0])
+		}
+		var out protocol.VulnReports
+		_ = json.Unmarshal([]byte(res.Output), &out)
+		return res, out
+	}
+	res, out := run(vulnServer(t, 200), nil)
+	require.True(t, res.OK, "reports: %+v", res)
+	require.True(t, out.Available)
+	require.Len(t, out.Reports, 2)
+	r := out.Reports[0]
+	assert.Equal(t, "shop", r.Namespace)
+	assert.Equal(t, "ReplicaSet", r.OwnerKind)
+	assert.Equal(t, "web-7d9f8c6b5", r.OwnerName)
+	assert.Equal(t, "app", r.Container)
+	assert.Equal(t, "sha256:aaaa", r.Digest)
+	assert.Equal(t, "library/nginx", r.Repository)
+	assert.Equal(t, "index.docker.io", r.Registry)
+	assert.Equal(t, 1, r.Counts.Critical)
+	assert.Equal(t, 3, r.Counts.Low)
+	assert.Equal(t, "debian 12.5", r.OS)
+	assert.False(t, r.ScannedAt.IsZero(), "scannedAt")
+	require.Len(t, r.Vulnerabilities, 3)
+	c := r.Vulnerabilities[0]
+	assert.Equal(t, "CVE-2024-0001", c.ID, "critical")
+	assert.InDelta(t, 9.8, c.Score, 0, "critical")
+	assert.Equal(t, "3.0.13-1", c.Fixed, "critical")
+	assert.Equal(t, "OpenSSL: a bad thing", c.Title, "critical")
+	assert.NotEmpty(t, c.Link, "critical")
+	h := r.Vulnerabilities[1]
+	assert.Equal(t, "HIGH", h.Severity, "severity normalized")
+	assert.Empty(t, h.Link, "a non-https link dropped")
+	assert.Empty(t, out.Reports[1].Digest, "second page")
+	assert.Equal(t, "db", out.Reports[1].Namespace, "second page")
+	// minSeverity lists fewer; counts stay.
+	res, out = run(vulnServer(t, 200), map[string]string{"minSeverity": "HIGH"})
+	require.NotEmpty(t, out.Reports, "minSeverity run: %+v", res)
+	require.Len(t, out.Reports[0].Vulnerabilities, 2, "minSeverity")
+	require.Equal(t, 3, out.Reports[0].Counts.Low, "minSeverity")
+	res, _ = run(vulnServer(t, 200), map[string]string{"minSeverity": "urgent"})
+	require.False(t, res.OK, "bad minSeverity accepted")
+	res, _ = run(vulnServer(t, 200), map[string]string{"x": "y"})
+	require.False(t, res.OK, "unknown param accepted")
+	// Not installed, or not allowed: an answer saying so, not an error.
+	for status, want := range map[int][2]string{404: {"install Trivy Operator", protocol.VulnNoScanner}, 403: {"collect.vulnerabilityReports=true", protocol.VulnForbidden}} {
+		res, out := run(vulnServer(t, status), nil)
+		require.True(t, res.OK, "%d: %+v", status, res)
+		require.False(t, out.Available, status)
+		require.Contains(t, out.Reason, want[0], status)
+		require.Equal(t, want[1], out.Code, status)
+	}
+}
+
+func TestVulnReportsBounds(t *testing.T) {
+	vulns := make([]string, maxVulnsPerReport+5)
+	for i := range vulns {
+		vulns[i] = fmt.Sprintf(`{"vulnerabilityID":"CVE-2024-%05d","resource":"p","installedVersion":"1","severity":"LOW","title":%q}`, i, strings.Repeat("x", 500))
+	}
+	page := `{"metadata":{},"items":[{"metadata":{"namespace":"a"},"report":{"artifact":{"repository":"r"},"vulnerabilities":[` + strings.Join(vulns, ",") + `]}}]}`
+	out, err := readVulnReports(func(string) ([]byte, error) { return []byte(page), nil }, "LOW")
+	require.NoError(t, err)
+	require.NotEmpty(t, out.Reports)
+	require.Len(t, out.Reports[0].Vulnerabilities, maxVulnsPerReport)
+	require.Equal(t, 5, out.Reports[0].Omitted)
+	require.LessOrEqual(t, len(out.Reports[0].Vulnerabilities[0].Title), maxVulnTextLen+3)
+}
+
 func vulnServer(t *testing.T, status int) kubernetes.Interface {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +119,7 @@ func vulnServer(t *testing.T, status int) kubernetes.Interface {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if status != 200 {
+		if status != http.StatusOK {
 			w.WriteHeader(status)
 			fmt.Fprintf(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","code":%d,"reason":"%s"}`, status, map[int]string{403: "Forbidden", 404: "NotFound"}[status])
 			return
@@ -52,82 +132,6 @@ func vulnServer(t *testing.T, status int) kubernetes.Interface {
 	}))
 	t.Cleanup(srv.Close)
 	cs, err := kubernetes.NewForConfig(&rest.Config{Host: srv.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	return cs
-}
-
-func TestVulnReportsCommand(t *testing.T) {
-	run := func(cs kubernetes.Interface, params map[string]string) (protocol.CommandResult, protocol.VulnReports) {
-		v, priv := newVerifier(t)
-		var asked []*protocol.Actor
-		e := &Executor{Verifier: v, Policy: Policy{ImpersonateActors: true},
-			Clients: func(a *protocol.Actor) (kubernetes.Interface, error) { asked = append(asked, a); return cs, nil },
-			Log:     slog.New(slog.NewTextHandler(io.Discard, nil))}
-		p := payload(protocol.ActionVulnReports, "", "cluster")
-		p.Actor, p.Params = &protocol.Actor{User: "ana@example.com"}, params
-		res := e.Handle(context.Background(), sign(t, priv, p))
-		if len(asked) > 0 && asked[0] != nil {
-			t.Fatalf("ran as %v, not the agent", asked[0])
-		}
-		var out protocol.VulnReports
-		_ = json.Unmarshal([]byte(res.Output), &out)
-		return res, out
-	}
-	res, out := run(vulnServer(t, 200), nil)
-	if !res.OK || !out.Available || len(out.Reports) != 2 {
-		t.Fatalf("reports: %+v %+v", res, out)
-	}
-	r := out.Reports[0]
-	if r.Namespace != "shop" || r.OwnerKind != "ReplicaSet" || r.OwnerName != "web-7d9f8c6b5" || r.Container != "app" || r.Digest != "sha256:aaaa" ||
-		r.Repository != "library/nginx" || r.Registry != "index.docker.io" || r.Counts.Critical != 1 || r.Counts.Low != 3 || r.OS != "debian 12.5" || r.ScannedAt.IsZero() {
-		t.Fatalf("report: %+v", r)
-	}
-	if len(r.Vulnerabilities) != 3 {
-		t.Fatalf("vulns: %+v", r.Vulnerabilities)
-	}
-	c := r.Vulnerabilities[0]
-	if c.ID != "CVE-2024-0001" || c.Score != 9.8 || c.Fixed != "3.0.13-1" || c.Title != "OpenSSL: a bad thing" || c.Link == "" {
-		t.Fatalf("critical: %+v", c)
-	}
-	if h := r.Vulnerabilities[1]; h.Severity != "HIGH" || h.Link != "" {
-		t.Fatalf("high (severity normalized, a non-https link dropped): %+v", h)
-	}
-	if out.Reports[1].Digest != "" || out.Reports[1].Namespace != "db" {
-		t.Fatalf("second page: %+v", out.Reports[1])
-	}
-	// minSeverity lists fewer; counts stay.
-	res, out = run(vulnServer(t, 200), map[string]string{"minSeverity": "HIGH"})
-	if len(out.Reports) == 0 {
-		t.Fatalf("minSeverity run: %+v", res)
-	}
-	if len(out.Reports[0].Vulnerabilities) != 2 || out.Reports[0].Counts.Low != 3 {
-		t.Fatalf("minSeverity: %+v", out.Reports[0])
-	}
-	if res, _ := run(vulnServer(t, 200), map[string]string{"minSeverity": "urgent"}); res.OK {
-		t.Fatal("bad minSeverity accepted")
-	}
-	if res, _ := run(vulnServer(t, 200), map[string]string{"x": "y"}); res.OK {
-		t.Fatal("unknown param accepted")
-	}
-	// Not installed, or not allowed: an answer saying so, not an error.
-	for status, want := range map[int][2]string{404: {"install Trivy Operator", protocol.VulnNoScanner}, 403: {"collect.vulnerabilityReports=true", protocol.VulnForbidden}} {
-		res, out := run(vulnServer(t, status), nil)
-		if !res.OK || out.Available || !strings.Contains(out.Reason, want[0]) || out.Code != want[1] {
-			t.Fatalf("%d: %+v %+v", status, res, out)
-		}
-	}
-}
-
-func TestVulnReportsBounds(t *testing.T) {
-	vulns := make([]string, maxVulnsPerReport+5)
-	for i := range vulns {
-		vulns[i] = fmt.Sprintf(`{"vulnerabilityID":"CVE-2024-%05d","resource":"p","installedVersion":"1","severity":"LOW","title":%q}`, i, strings.Repeat("x", 500))
-	}
-	page := `{"metadata":{},"items":[{"metadata":{"namespace":"a"},"report":{"artifact":{"repository":"r"},"vulnerabilities":[` + strings.Join(vulns, ",") + `]}}]}`
-	out, err := readVulnReports(func(string) ([]byte, error) { return []byte(page), nil }, "LOW")
-	if err != nil || len(out.Reports[0].Vulnerabilities) != maxVulnsPerReport || out.Reports[0].Omitted != 5 || len(out.Reports[0].Vulnerabilities[0].Title) > maxVulnTextLen+3 {
-		t.Fatalf("bounds: %d listed, %d omitted, %v", len(out.Reports[0].Vulnerabilities), out.Reports[0].Omitted, err)
-	}
 }

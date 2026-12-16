@@ -3,15 +3,16 @@ package commands
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
+	"github.com/oper8-live/oper8-protocol/redact"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stesting "k8s.io/client-go/testing"
-
-	"github.com/oper8-live/oper8-protocol/redact"
 )
 
 func TestForbiddenUnderImpersonationIsExplained(t *testing.T) {
@@ -57,18 +58,12 @@ func TestForbiddenUnderImpersonationIsExplained(t *testing.T) {
 			p := payload("read_logs", "default", "web-1")
 			p.Actor = &logReader
 			res := e.Handle(context.Background(), sign(t, priv, p))
-			if res.OK {
-				t.Fatalf("expected failure, got %+v", res)
-			}
+			require.False(t, res.OK, "expected failure, got %+v", res)
 			for _, w := range tc.want {
-				if !strings.Contains(res.Error, w) {
-					t.Errorf("error %q lacks %q", res.Error, w)
-				}
+				assert.Contains(t, res.Error, w)
 			}
 			for _, r := range tc.reject {
-				if strings.Contains(res.Error, r) {
-					t.Errorf("error %q should not contain %q", res.Error, r)
-				}
+				assert.NotContains(t, res.Error, r)
 			}
 		})
 	}

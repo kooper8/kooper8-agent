@@ -5,6 +5,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // The chart grants list/watch from its own copy of the built-in profiles.
@@ -12,14 +15,10 @@ import (
 // skips it) or the chart grants access to something it never collects.
 func TestHelmChartMatchesBuiltinProfiles(t *testing.T) {
 	b, err := os.ReadFile("../../deploy/helm/oper8-agent/templates/_helpers.tpl")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	src := string(b)
 	start := strings.Index(src, `{{- define "oper8-agent.builtinKinds" -}}`)
-	if start < 0 {
-		t.Fatal("oper8-agent.builtinKinds not found in the chart")
-	}
+	require.GreaterOrEqual(t, start, 0, "oper8-agent.builtinKinds not found in the chart")
 	body := src[start:]
 	body = body[strings.Index(body, "\n")+1 : strings.Index(body, "{{- end -}}")]
 
@@ -27,18 +26,12 @@ func TestHelmChartMatchesBuiltinProfiles(t *testing.T) {
 	chart := map[string]string{}
 	for _, l := range strings.Split(strings.TrimSpace(body), "\n") {
 		m := line.FindStringSubmatch(l)
-		if m == nil {
-			t.Fatalf("unexpected line in builtinKinds: %q", l)
-		}
+		require.NotNil(t, m, "unexpected line in builtinKinds: %q", l)
 		chart[m[1]] = m[3] + "/" + m[5]
 	}
 	profiles := builtinProfiles()
-	if len(chart) != len(profiles) {
-		t.Errorf("chart lists %d kinds, profiles.go has %d", len(chart), len(profiles))
-	}
+	assert.Len(t, chart, len(profiles), "chart and profiles.go list a different number of kinds")
 	for _, p := range profiles {
-		if got, want := chart[p.Kind], p.GVR.Group+"/"+p.GVR.Resource; got != want {
-			t.Errorf("chart has %s = %q, profiles.go has %q", p.Kind, got, want)
-		}
+		assert.Equal(t, p.GVR.Group+"/"+p.GVR.Resource, chart[p.Kind], "chart has a different group/resource for %s than profiles.go", p.Kind)
 	}
 }

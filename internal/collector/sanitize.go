@@ -4,12 +4,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
+
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
-	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
 )
 
 // The wire shapes are an explicit field allowlist, the second sanitization

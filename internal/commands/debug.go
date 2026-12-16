@@ -10,14 +10,14 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 const nobodyUID = 65534

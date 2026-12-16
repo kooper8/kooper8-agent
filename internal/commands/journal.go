@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 // Journal states. A mutating command is "started" before it runs and

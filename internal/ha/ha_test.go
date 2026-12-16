@@ -9,31 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
-
-func elector(cs *fake.Clientset, id string) *Elector {
-	return &Elector{Client: cs, Namespace: "oper8", LeaseName: "oper8-leader", Identity: id,
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-}
-
-// The chart creates the Lease empty; the agent only gets and updates it.
-func lease() *coordinationv1.Lease {
-	return &coordinationv1.Lease{ObjectMeta: metav1.ObjectMeta{Namespace: "oper8", Name: "oper8-leader"}}
-}
-
-func waitFor(t *testing.T, what string, d time.Duration, f func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(d)
-	for !f() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
 
 // One leader at a time; when it stops, the other takes over well within the
 // 15 s the plan allows, and the old one never leads again in this process.
@@ -61,21 +41,15 @@ func TestOneLeaderAndFailover(t *testing.T) {
 	doneB := make(chan error, 1)
 	go func() { doneB <- b.Run(ctxB, lead) }()
 	time.Sleep(3 * RetryPeriod / 2)
-	if b.IsLeader() {
-		t.Fatal("b leads while a holds the lease")
-	}
+	require.False(t, b.IsLeader(), "b leads while a holds the lease")
 
 	killed := time.Now()
 	stopA() // the leader goes away (ReleaseOnCancel frees the lease)
 	<-doneA
 	waitFor(t, "b to take over", LeaseDuration, b.IsLeader)
 	t.Logf("failover took %s", time.Since(killed).Round(time.Millisecond))
-	if a.IsLeader() {
-		t.Fatal("a still reports leading after it stopped")
-	}
-	if overlap.Load() {
-		t.Fatal("two leaders at once")
-	}
+	require.False(t, a.IsLeader(), "a still reports leading after it stopped")
+	require.False(t, overlap.Load(), "two leaders at once")
 }
 
 // A leader killed without releasing the lease (its renewals just stop) is
@@ -102,7 +76,20 @@ func TestLeadErrorEndsRun(t *testing.T) {
 	cs := fake.NewSimpleClientset(lease())
 	want := errors.New("enrollment failed")
 	err := elector(cs, "agent-a").Run(context.Background(), func(context.Context) error { return want })
-	if !errors.Is(err, want) {
-		t.Fatalf("got %v", err)
-	}
+	require.ErrorIs(t, err, want)
+}
+
+func elector(cs *fake.Clientset, id string) *Elector {
+	return &Elector{Client: cs, Namespace: "oper8", LeaseName: "oper8-leader", Identity: id,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+}
+
+// The chart creates the Lease empty; the agent only gets and updates it.
+func lease() *coordinationv1.Lease {
+	return &coordinationv1.Lease{ObjectMeta: metav1.ObjectMeta{Namespace: "oper8", Name: "oper8-leader"}}
+}
+
+func waitFor(t *testing.T, what string, d time.Duration, f func() bool) {
+	t.Helper()
+	require.Eventually(t, f, d, 20*time.Millisecond, "timed out waiting for %s", what)
 }

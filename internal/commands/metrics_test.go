@@ -4,12 +4,12 @@ import (
 	"context"
 	"testing"
 
-	appsv1 "k8s.io/api/apps/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"github.com/oper8-live/oper8-agent/internal/metrics"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
-
-	"github.com/oper8-live/oper8-agent/internal/metrics"
+	"github.com/stretchr/testify/assert"
+	appsv1 "k8s.io/api/apps/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // Each command lands in exactly one result, labelled by a known action.
@@ -50,8 +50,6 @@ func TestCommandMetrics(t *testing.T) {
 		"failed":   count("restart_deployment", metrics.Failed),
 		"unknown":  count("unknown", metrics.Denied),
 	} {
-		if got-before[name] != 1 {
-			t.Errorf("%s: counted %v, want 1", name, got-before[name])
-		}
+		assert.InDelta(t, 1, got-before[name], 0, "%s: counted", name)
 	}
 }

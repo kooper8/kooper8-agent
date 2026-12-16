@@ -11,14 +11,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oper8-live/oper8-agent/internal/metrics"
+
+	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/oper8-live/oper8-protocol/redact"
+
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
-
-	"github.com/oper8-live/oper8-agent/internal/metrics"
-	"github.com/oper8-live/oper8-protocol/protocol"
-	"github.com/oper8-live/oper8-protocol/redact"
 )
 
 const fieldManager = "oper8"

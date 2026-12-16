@@ -1,9 +1,9 @@
 package collector
 
 import (
-	"reflect"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -31,16 +31,12 @@ func TestPodSecurityFacts(t *testing.T) {
 		MayRunAsRoot: []string{"agent"}, RunAsRoot: []string{"init"},
 		SeccompUnconfined: []string{"agent"}, UnmaskedProc: []string{"agent"},
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("\n got  %+v\n want %+v", got, want)
-	}
+	require.Equal(t, want, got)
 	// What summarizing the pruned pod gives is the same.
-	if again := sanitizePodSecurity(prunePod(p)); !reflect.DeepEqual(again, want) {
-		t.Fatalf("pruned: %+v", again)
-	}
+	require.Equal(t, want, sanitizePodSecurity(prunePod(p)), "pruned")
 	// Nothing set: the defaults, which restricted rejects.
 	bare := sanitizePodSecurity(&corev1.Pod{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "c"}}}})
-	if !bare.AutomountToken || !reflect.DeepEqual(bare.MayRunAsRoot, []string{"c"}) || !reflect.DeepEqual(bare.SeccompUnset, []string{"c"}) {
-		t.Fatalf("bare: %+v", bare)
-	}
+	require.True(t, bare.AutomountToken, "bare")
+	require.Equal(t, []string{"c"}, bare.MayRunAsRoot, "bare")
+	require.Equal(t, []string{"c"}, bare.SeccompUnset, "bare")
 }
