@@ -1,0 +1,29 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    # once tests use testify: the most specific assertion, expected before actual,
+    # require for errors.
+    - testifylint
+
+formatters:
+  enable:
+    - gci
+  settings:
+    gci:
+      # Import groups, in this order:
+      #   1. standard library
+      #   2. this module (github.com/oper8-live/oper8-agent)
+      #   3. the rest of the oper8-live organization (oper8-protocol, ...)
+      #   4. everything else
+      sections:
+        - standard
+        - localmodule
+        - prefix(github.com/oper8-live)
+        - default
+      custom-order: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

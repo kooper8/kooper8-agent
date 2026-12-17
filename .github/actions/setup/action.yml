@@ -1,0 +1,31 @@
+name: setup
+description: >
+  Check out oper8-protocol beside this repository, where go.mod resolves it
+  (../oper8-protocol), and install the Go version go.mod names. Run it after
+  checking out this repository.
+
+inputs:
+  protocol-token:
+    description: >
+      A read token for oper8-protocol. While it is private this is
+      OPER8_REPOS_TOKEN; once it is public the job's own token is enough.
+    required: true
+  go:
+    description: Install Go ("false" for jobs that only build the image).
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        repository: ${{ github.repository_owner }}/oper8-protocol
+        path: .oper8-protocol
+        token: ${{ inputs.protocol-token }}
+    - run: mv .oper8-protocol ../oper8-protocol
+      shell: bash
+    - if: inputs.go == 'true'
+      uses: actions/setup-go@v7
+      with:
+        cache: 'true'
+        go-version-file: go.mod

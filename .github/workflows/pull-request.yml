@@ -1,0 +1,83 @@
+name: pull request
+
+# Checks a pull request against main: lint, tests (with and without the race
+# detector), known vulnerabilities and the chart. No image is built here; ci.yml
+# builds it after the merge, once the same checks pass on main.
+on:
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+# A new push to the pull request cancels the run for the old one.
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./...
+
+  test:
+    name: go test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
+      - run: go test ./...
+
+  test-race:
+    name: go test race
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
+      - run: go test -race ./...
+
+  test-shuffle:
+    name: go shuffle test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
+      - run: go test ./... -shuffle=on -count=3
+
+  vulncheck:
+    name: known vulnerabilities
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
+      # Only vulnerabilities in code the agent can reach.
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  chart:
+    name: helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v4
+      - run: scripts/helm-test.sh
+      - run: scripts/manifests.sh --check
+      # docs/rbac.md shows the chart's exact RBAC: it must match the chart.
+      - run: scripts/rbac-doc.py --check

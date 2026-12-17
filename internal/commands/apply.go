@@ -10,6 +10,11 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/oper8-live/oper8-agent/internal/collector"
+
+	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/oper8-live/oper8-protocol/redact"
+
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	batchv1 "k8s.io/api/batch/v1"
@@ -20,10 +25,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
-
-	"github.com/oper8-live/oper8-agent/internal/collector"
-	"github.com/oper8-live/oper8-protocol/protocol"
-	"github.com/oper8-live/oper8-protocol/redact"
 )
 
 type typedClient[T runtime.Object] interface {

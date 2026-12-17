@@ -5,11 +5,17 @@ package collector
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/oper8-live/oper8-agent/internal/transport"
+
+	"github.com/oper8-live/oper8-protocol/protocol"
+	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -21,10 +27,6 @@ import (
 	"k8s.io/client-go/metadata/metadatainformer"
 	"k8s.io/client-go/tools/cache"
 	metricsclient "k8s.io/metrics/pkg/client/clientset/versioned"
-
-	"github.com/oper8-live/oper8-agent/internal/transport"
-	"github.com/oper8-live/oper8-protocol/protocol"
-	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
 )
 
 type Collector struct {
@@ -46,6 +48,10 @@ type Collector struct {
 	metaAPI  metadata.Interface
 	active   []collected
 	live     atomic.Bool // set after the initial sync; deltas before it are covered by Snapshot
+	// handlers reports, per event handler, whether it has been handed every
+	// object of the initial list: client-go delivers those after the cache
+	// itself has synced.
+	handlers []cache.InformerSynced
 
 	snapMu     sync.Mutex
 	snapCancel context.CancelFunc
@@ -102,7 +108,9 @@ func (c *Collector) Start(ctx context.Context) error {
 		if err := inf.SetTransform(transform(p.prune)); err != nil {
 			return fmt.Errorf("%s: %w", p.Kind, err)
 		}
-		c.watch(inf, p)
+		if err := c.watch(inf, p); err != nil {
+			return fmt.Errorf("%s: %w", p.Kind, err)
+		}
 		c.active = append(c.active, collected{Profile: p, informer: inf})
 	}
 
@@ -119,12 +127,14 @@ func (c *Collector) Start(ctx context.Context) error {
 		})); err != nil {
 			return err
 		}
-		if _, err := evInf.AddEventHandler(cache.ResourceEventHandlerFuncs{
+		reg, err := evInf.AddEventHandler(cache.ResourceEventHandlerFuncs{
 			AddFunc:    func(o any) { c.emitEvent(o) },
 			UpdateFunc: func(_, o any) { c.emitEvent(o) }, // count/lastSeen bumps
-		}); err != nil {
+		})
+		if err != nil {
 			return err
 		}
+		c.handlers = append(c.handlers, reg.HasSynced)
 	}
 
 	c.typed.Start(ctx.Done())
@@ -149,6 +159,11 @@ func (c *Collector) Start(ctx context.Context) error {
 			}
 		}
 	}
+	// Only once the handlers have seen the initial list too: before this,
+	// its objects reach them as adds, which Snapshot already sends.
+	if !cache.WaitForCacheSync(ctx.Done(), c.handlers...) {
+		return errors.New("event handlers did not sync")
+	}
 	c.live.Store(true)
 	c.log.Info("informer caches synced", "kinds", c.Kinds())
 
@@ -170,8 +185,8 @@ func transform(prune func(any) any) cache.TransformFunc {
 
 const upsert = pb.ResourceAction_RESOURCE_ACTION_UPSERT
 
-func (c *Collector) watch(inf cache.SharedIndexInformer, p Profile) {
-	_, _ = inf.AddEventHandler(cache.ResourceEventHandlerFuncs{
+func (c *Collector) watch(inf cache.SharedIndexInformer, p Profile) error {
+	reg, err := inf.AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    func(o any) { c.emitObject(p, o) },
 		UpdateFunc: func(_, o any) { c.emitObject(p, o) },
 		DeleteFunc: func(o any) {
@@ -183,6 +198,11 @@ func (c *Collector) watch(inf cache.SharedIndexInformer, p Profile) {
 			}
 		},
 	})
+	if err != nil {
+		return err
+	}
+	c.handlers = append(c.handlers, reg.HasSynced)
+	return nil
 }
 
 func (c *Collector) emitObject(p Profile, o any) {

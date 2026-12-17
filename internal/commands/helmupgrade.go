@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/oper8-live/oper8-protocol/redact"
+
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chartutil"
@@ -24,9 +27,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
-	"github.com/oper8-live/oper8-protocol/redact"
 )
 
 const maxValuesChanged = 100

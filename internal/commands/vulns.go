@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oper8-live/oper8-protocol/protocol"
+
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/kubernetes"
-
-	"github.com/oper8-live/oper8-protocol/protocol"
 )
 
 const (

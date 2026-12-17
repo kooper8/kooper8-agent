@@ -29,7 +29,10 @@ scripts/helm-test.sh               # chart lint, renders, and the refusals of un
 docker build --build-context protocol=../oper8-protocol -t oper8-agent:dev .
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same, plus gofmt and checks that `deploy/manifests` (`scripts/manifests.sh --check`) and `rbac.md` (`scripts/rbac-doc.py --check`) match the chart.
+CI runs the same, plus gofmt, golangci-lint (import order and testify usage, see `.golangci.yml`), govulncheck, and checks that `deploy/manifests` (`scripts/manifests.sh --check`) and `rbac.md` (`scripts/rbac-doc.py --check`) match the chart:
+
+- `.github/workflows/pull-request.yml` runs on every pull request against main. It also runs the tests with `-race`, and builds no image.
+- `.github/workflows/ci.yml` runs after a merge to main. It builds the image only once lint, tests, govulncheck and the chart checks have passed.
 
 End-to-end tests (enrollment, every signed action, HA failover with a replay
 attempt, impersonation, a 10-minute gateway outage, a 2,000-pod footprint)
