@@ -20,10 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/setup
         with:
-          go-version-file: go.mod
-          cache: true
+          protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16.0
@@ -35,7 +34,7 @@ jobs:
     name: go test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7 # v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
@@ -45,7 +44,7 @@ jobs:
     name: known vulnerabilities
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7 # v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           protocol-token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
@@ -57,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+      - uses: azure/setup-helm@v4
       - run: scripts/helm-test.sh
       - run: scripts/manifests.sh --check
       # docs/rbac.md shows the chart's exact RBAC: it must match the chart.

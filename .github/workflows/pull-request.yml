@@ -76,7 +76,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+      - uses: azure/setup-helm@v4
       - run: scripts/helm-test.sh
       - run: scripts/manifests.sh --check
       # docs/rbac.md shows the chart's exact RBAC: it must match the chart.
