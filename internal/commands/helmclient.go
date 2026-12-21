@@ -16,7 +16,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/protocol"
 )
 
 // helmEnv is everything a Helm action uses, all acting as one person.

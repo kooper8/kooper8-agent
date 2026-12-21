@@ -15,13 +15,13 @@ import (
 )
 
 func elector(cs *fake.Clientset, id string) *Elector {
-	return &Elector{Client: cs, Namespace: "oper8", LeaseName: "oper8-leader", Identity: id,
+	return &Elector{Client: cs, Namespace: "kooper8", LeaseName: "kooper8-leader", Identity: id,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 }
 
 // The chart creates the Lease empty; the agent only gets and updates it.
 func lease() *coordinationv1.Lease {
-	return &coordinationv1.Lease{ObjectMeta: metav1.ObjectMeta{Namespace: "oper8", Name: "oper8-leader"}}
+	return &coordinationv1.Lease{ObjectMeta: metav1.ObjectMeta{Namespace: "kooper8", Name: "kooper8-leader"}}
 }
 
 func waitFor(t *testing.T, what string, d time.Duration, f func() bool) {

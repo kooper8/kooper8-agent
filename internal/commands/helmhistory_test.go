@@ -14,8 +14,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
-	"github.com/oper8-live/oper8-protocol/redact"
+	"github.com/kooper8/kooper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/redact"
 )
 
 // releaseSecret encodes a release record as Helm stores it.

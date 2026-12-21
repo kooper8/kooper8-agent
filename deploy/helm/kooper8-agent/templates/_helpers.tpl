@@ -1,27 +1,27 @@
-{{- define "oper8-agent.name" -}}oper8-agent{{- end -}}
+{{- define "kooper8-agent.name" -}}kooper8-agent{{- end -}}
 
-{{- define "oper8-agent.labels" -}}
-app.kubernetes.io/name: oper8-agent
+{{- define "kooper8-agent.labels" -}}
+app.kubernetes.io/name: kooper8-agent
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end -}}
 
-{{- define "oper8-agent.selector" -}}
-app.kubernetes.io/name: oper8-agent
+{{- define "kooper8-agent.selector" -}}
+app.kubernetes.io/name: kooper8-agent
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
-{{- define "oper8-agent.credSecret" -}}{{ .Release.Name }}-credentials{{- end -}}
-{{- define "oper8-agent.lease" -}}{{ .Release.Name }}-leader{{- end -}}
-{{- define "oper8-agent.journal" -}}{{ .Release.Name }}-commands{{- end -}}
-{{- define "oper8-agent.trustSecret" -}}{{ .Release.Name }}-trust{{- end -}}
-{{- define "oper8-agent.joinSecret" -}}
+{{- define "kooper8-agent.credSecret" -}}{{ .Release.Name }}-credentials{{- end -}}
+{{- define "kooper8-agent.lease" -}}{{ .Release.Name }}-leader{{- end -}}
+{{- define "kooper8-agent.journal" -}}{{ .Release.Name }}-commands{{- end -}}
+{{- define "kooper8-agent.trustSecret" -}}{{ .Release.Name }}-trust{{- end -}}
+{{- define "kooper8-agent.joinSecret" -}}
 {{- default (printf "%s-join-token" .Release.Name) .Values.existingJoinTokenSecret -}}
 {{- end -}}
 
-{{- define "oper8-agent.image" -}}
+{{- define "kooper8-agent.image" -}}
 {{- if .Values.image.digest -}}
 {{ .Values.image.repository }}@{{ .Values.image.digest }}
 {{- else -}}
@@ -30,7 +30,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{/* Fail early on unsafe or incomplete configuration. */}}
-{{- define "oper8-agent.validate" -}}
+{{- define "kooper8-agent.validate" -}}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" .Values.clusterId) -}}
 {{- fail "clusterId is required and must be a DNS-1123 label" -}}
 {{- end -}}
@@ -67,7 +67,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 
 {{/* The built-in collection profiles: kind -> (API group, resource). Keep in
 step with builtinProfiles in agent/internal/collector/profiles.go. */}}
-{{- define "oper8-agent.builtinKinds" -}}
+{{- define "kooper8-agent.builtinKinds" -}}
 Namespace: ["", namespaces]
 Node: ["", nodes]
 StorageClass: [storage.k8s.io, storageclasses]

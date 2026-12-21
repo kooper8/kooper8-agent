@@ -1,10 +1,10 @@
-# Impersonation: running oper8 actions as the person who asked
+# Impersonation: running kooper8 actions as the person who asked
 
-With `write.mode=impersonate`, the oper8 agent sends each action to the Kubernetes API **as the person who requested it** instead of as its own ServiceAccount. Your own RBAC decides what each person may do, and your API server audit log shows the real user, for example `jane@example.com (impersonated by system:serviceaccount:oper8:oper8)`.
+With `write.mode=impersonate`, the kooper8 agent sends each action to the Kubernetes API **as the person who requested it** instead of as its own ServiceAccount. Your own RBAC decides what each person may do, and your API server audit log shows the real user, for example `jane@example.com (impersonated by system:serviceaccount:kooper8:kooper8)`.
 
 This page covers:
 
-1. [How oper8 impersonates](#1-how-oper8-impersonates)
+1. [How kooper8 impersonates](#1-how-kooper8-impersonates)
 2. [Which identity is impersonated (the logged-in user's email)](#2-which-identity-is-impersonated-the-logged-in-users-email)
 3. [Which operations need impersonation, and the RBAC each one needs](#3-which-operations-need-impersonation-and-the-rbac-each-one-needs)
 4. [Setting it up step by step](#4-setting-it-up-step-by-step)
@@ -15,21 +15,21 @@ See also [`deploy-runbook.md`](deploy-runbook.md) sections 5.3 and 6.3.
 
 ---
 
-## 1. How oper8 impersonates
+## 1. How kooper8 impersonates
 
 Impersonation involves **two separate permissions**, and both must be in place:
 
 | Who | Needs | Granted by |
 |---|---|---|
-| The agent's ServiceAccount (`oper8` in namespace `oper8`) | `impersonate` on the **exact** users and groups it may act as | the chart (`write.impersonate.users` / `write.impersonate.groups`) or `deploy/manifests/optional/oper8-agent-write-impersonate.yaml` |
+| The agent's ServiceAccount (`kooper8` in namespace `kooper8`) | `impersonate` on the **exact** users and groups it may act as | the chart (`write.impersonate.users` / `write.impersonate.groups`) or `deploy/manifests/optional/kooper8-agent-write-impersonate.yaml` |
 | Each impersonated person (user or group) | Ordinary RBAC for the action, for example `patch` on `deployments` | **You**, with your own Roles/ClusterRoles and bindings |
 
 Impersonation grants nothing by itself. Being allowed to impersonate `jane@example.com` only lets the agent do what Jane herself can do.
 
 The request flow:
 
-1. A person signs in to the oper8 control plane and requests an action (or approves a change plan).
-2. The control plane builds the actor **from the login, never from the request body** (`Principal.KubeActor()` in `oper8-controlplane/controlplane/internal/auth/auth.go`). A request that sets `actor` itself is rejected with `400 actor is derived from your login and must not be set`.
+1. A person signs in to the kooper8 control plane and requests an action (or approves a change plan).
+2. The control plane builds the actor **from the login, never from the request body** (`Principal.KubeActor()` in `kooper8-controlplane/controlplane/internal/auth/auth.go`). A request that sets `actor` itself is rejected with `400 actor is derived from your login and must not be set`.
 3. The control plane signs the command (Ed25519, 60 s TTL) and sends it to the agent.
 4. The agent verifies the signature and checks local policy (`internal/commands/executor.go`, `authorize`). With `IMPERSONATE_ACTORS=true` it also runs `validateActor`, which refuses:
    - a command with no actor,
@@ -46,22 +46,22 @@ The agent turns both kinds of 403 into a message that says which side is missing
 
 ## 2. Which identity is impersonated (the logged-in user's email)
 
-oper8 **automatically** uses the **email address of the person logged in to the control plane** as the Kubernetes username. You do not choose it per request, and nobody can override it in the request.
+kooper8 **automatically** uses the **email address of the person logged in to the control plane** as the Kubernetes username. You do not choose it per request, and nobody can override it in the request.
 
-| Situation | Kubernetes username oper8 impersonates | Groups |
+| Situation | Kubernetes username kooper8 impersonates | Groups |
 |---|---|---|
 | Logged in through the identity provider, email **verified** | the email, for example `jane@example.com` | the groups claim from the identity provider (at most 64) |
-| Logged in, email **not verified** | `oper8:<user id>`, a synthetic name | same |
-| Control plane in dev mode (no login) | `oper8:dev`, or `oper8:dev:<name>` with `X-Dev-User: <name>` | none |
+| Logged in, email **not verified** | `kooper8:<user id>`, a synthetic name | same |
+| Control plane in dev mode (no login) | `kooper8:dev`, or `kooper8:dev:<name>` with `X-Dev-User: <name>` | none |
 
 Things to watch with the email:
 
-- **It must match the username your cluster's authenticator produces for that person.** oper8 impersonates the email exactly as it is written. If your cluster's OIDC setup adds a prefix (`--oidc-username-prefix=oidc:` gives `oidc:jane@example.com`), uses a different claim (`sub` instead of `email`), or maps IAM roles to other names (EKS `aws-auth` / access entries), the person's existing RoleBindings **will not match** the impersonated name. Either bind RBAC to the exact email oper8 uses, or align the cluster's username claim with the email.
+- **It must match the username your cluster's authenticator produces for that person.** kooper8 impersonates the email exactly as it is written. If your cluster's OIDC setup adds a prefix (`--oidc-username-prefix=oidc:` gives `oidc:jane@example.com`), uses a different claim (`sub` instead of `email`), or maps IAM roles to other names (EKS `aws-auth` / access entries), the person's existing RoleBindings **will not match** the impersonated name. Either bind RBAC to the exact email kooper8 uses, or align the cluster's username claim with the email.
 - **Case and aliases matter.** `Jane@Example.com` and `jane@example.com` are different Kubernetes usernames. An alias address (`j.doe@example.com`) is a different user too.
-- **Unverified email fails safe.** `oper8:<id>` matches no binding you have written, so every action is denied. Do not "fix" this by binding RBAC to `oper8:` names on a real cluster: get the email verified in the identity provider instead.
+- **Unverified email fails safe.** `kooper8:<id>` matches no binding you have written, so every action is denied. Do not "fix" this by binding RBAC to `kooper8:` names on a real cluster: get the email verified in the identity provider instead.
 - **Do not hardcode one person's email as a default.** When writing manifests, Helm values or scripts (by hand or with an AI coding assistant), it is tempting to fill in the email of whoever is logged in on the workstation, or the author's own address, as "the" user. That silently gives one person's identity to every install. Use the real on-call roster (ideally generated from the identity provider), and keep example files to placeholders such as `alice@corp.com`.
-- **Groups have to be allowed too.** Kubernetes checks every impersonated attribute. If Jane carries groups `sre` and `oncall`, the agent needs `impersonate` on `jane@example.com` **and** on `sre` **and** on `oncall`, or every action of hers fails. Either list every group, or ask your identity-provider admin to limit the groups claim sent to oper8.
-- **Find the exact name** oper8 used for someone by opening one of their actions in the oper8 audit log: `onBehalfOf` is the username, `onBehalfOfGroups` the groups.
+- **Groups have to be allowed too.** Kubernetes checks every impersonated attribute. If Jane carries groups `sre` and `oncall`, the agent needs `impersonate` on `jane@example.com` **and** on `sre` **and** on `oncall`, or every action of hers fails. Either list every group, or ask your identity-provider admin to limit the groups claim sent to kooper8.
+- **Find the exact name** kooper8 used for someone by opening one of their actions in the kooper8 audit log: `onBehalfOf` is the username, `onBehalfOfGroups` the groups.
 
 ---
 
@@ -123,7 +123,7 @@ Under impersonation the chart grants the agent nothing for apply (`rbac-apply.ya
 
 For each operator, write down:
 
-- the **verified email** they log in to oper8 with (section 2),
+- the **verified email** they log in to kooper8 with (section 2),
 - every group in their identity-provider groups claim.
 
 Check that the email is the username the cluster sees for them (section 2, first point).
@@ -149,7 +149,7 @@ logs:
 ```
 
 ```bash
-helm upgrade --install oper8 deploy/helm/oper8-agent -n oper8 -f values.yaml
+helm upgrade --install kooper8 deploy/helm/kooper8-agent -n kooper8 -f values.yaml
 ```
 
 The chart:
@@ -159,7 +159,7 @@ The chart:
 - renders a ClusterRole `<release>-impersonate` with `verbs: ["impersonate"]` restricted by `resourceNames`, bound to the agent's ServiceAccount,
 - sets `IMPERSONATE_ACTORS=true` on the Deployment.
 
-**Plain manifests**: apply `deploy/manifests/optional/oper8-agent-write-impersonate.yaml` **instead of** `oper8-agent.yaml`, after replacing the example user and group in both `resourceNames` lists. It is generated from the chart with `write.mode=impersonate`.
+**Plain manifests**: apply `deploy/manifests/optional/kooper8-agent-write-impersonate.yaml` **instead of** `kooper8-agent.yaml`, after replacing the example user and group in both `resourceNames` lists. It is generated from the chart with `write.mode=impersonate`.
 
 Always keep `resourceNames` on **both** rules. Without it on `users`, the agent can become any user, including a break-glass admin you bound to `cluster-admin` directly. Without it on `groups`, it can join any group.
 
@@ -171,7 +171,7 @@ Bind to users or, better, to groups. First define the on-call role, which covers
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-oncall-actions
+  name: kooper8-oncall-actions
 rules:
   - apiGroups: ["apps"]
     resources: ["deployments", "statefulsets"]
@@ -198,12 +198,12 @@ Create one RoleBinding in each namespace the person may act in:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding                       # one per namespace they may act in
 metadata:
-  name: oper8-oncall-actions
+  name: kooper8-oncall-actions
   namespace: shop
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oper8-oncall-actions
+  name: kooper8-oncall-actions
 subjects:
   - kind: Group
     apiGroup: rbac.authorization.k8s.io
@@ -220,11 +220,11 @@ Bind the same ClusterRole with a **ClusterRoleBinding**. That grants it in every
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding                # all namespaces, current and future
 metadata:
-  name: oper8-oncall-actions
+  name: kooper8-oncall-actions
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oper8-oncall-actions
+  name: kooper8-oncall-actions
 subjects:
   - kind: Group
     apiGroup: rbac.authorization.k8s.io
@@ -254,7 +254,7 @@ Node actions are cluster-scoped and need a ClusterRoleBinding:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-node-ops
+  name: kooper8-node-ops
 rules:
   - apiGroups: [""]
     resources: ["nodes"]
@@ -272,23 +272,23 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: oper8-node-ops
+  name: kooper8-node-ops
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oper8-node-ops
+  name: kooper8-node-ops
 subjects:
   - kind: Group
     apiGroup: rbac.authorization.k8s.io
     name: platform-team
 ```
 
-For `apply_manifest`, add `get`, `create`, `patch`, `delete` on only the kinds from section 3.4 that the person should be able to change. Bind it the same way: with a RoleBinding per namespace (option A) or a ClusterRoleBinding for all namespaces (option B). The built-in `edit` ClusterRole covers sections 3.2 to 3.4 in a namespace, but also much more (Secrets, for one): prefer a role written for oper8.
+For `apply_manifest`, add `get`, `create`, `patch`, `delete` on only the kinds from section 3.4 that the person should be able to change. Bind it the same way: with a RoleBinding per namespace (option A) or a ClusterRoleBinding for all namespaces (option B). The built-in `edit` ClusterRole covers sections 3.2 to 3.4 in a namespace, but also much more (Secrets, for one): prefer a role written for kooper8.
 
 ### Step 4: verify before anyone relies on it
 
 ```bash
-SA=system:serviceaccount:oper8:oper8
+SA=system:serviceaccount:kooper8:kooper8
 
 # 1. The agent may impersonate the user and each group:
 kubectl auth can-i impersonate users/alice@corp.com --as=$SA
@@ -296,7 +296,7 @@ kubectl auth can-i impersonate groups/oncall      --as=$SA
 kubectl auth can-i impersonate users/someone-else@corp.com --as=$SA   # expect "no"
 kubectl auth can-i impersonate groups/system:masters --as=$SA         # expect "no"
 
-# 2. The person may do the action (impersonating exactly as oper8 will):
+# 2. The person may do the action (impersonating exactly as kooper8 will):
 kubectl auth can-i patch deployments -n shop --as=alice@corp.com --as-group=oncall
 # Option B (all namespaces): check across every namespace, and a few by name:
 kubectl auth can-i patch deployments -A --as=alice@corp.com --as-group=oncall
@@ -306,24 +306,24 @@ kubectl auth can-i create pods --subresource=eviction -A --as=alice@corp.com --a
 
 Write subresources with `--subresource`, not as `pods/eviction` or `pods/log`. `kubectl auth can-i` reads `TYPE/NAME`, so `create pods/eviction` checks creating a pod *named* `eviction` and answers `no` even when the eviction grant is in place.
 
-Then run a **dry run** of an action from oper8: it needs the same RBAC as the real thing and changes nothing.
+Then run a **dry run** of an action from kooper8: it needs the same RBAC as the real thing and changes nothing.
 
 ### Step 5: keep the lists in sync
 
-When someone joins or leaves on-call, update `write.impersonate.users` (and groups) **and** their RBAC. Generate both from the identity provider where you can. A person removed from the impersonation list can no longer act through oper8 even if their RBAC remains.
+When someone joins or leaves on-call, update `write.impersonate.users` (and groups) **and** their RBAC. Generate both from the identity provider where you can. A person removed from the impersonation list can no longer act through kooper8 even if their RBAC remains.
 
 ---
 
 ## 5. Verifying and troubleshooting
 
-| Error from oper8 | Cause | Fix |
+| Error from kooper8 | Cause | Fix |
 |---|---|---|
 | `the agent is not allowed to impersonate "jane@example.com" (groups ["sre"]) ...` | The user or **one of the groups** is missing from the impersonation ClusterRole. On Kubernetes 1.35+ (constrained impersonation) the raw message reads `cannot impersonate-on:user-info:get` | Add the user to `write.impersonate.users` and every group to `write.impersonate.groups` |
 | `"jane@example.com" is not allowed to do this: with write.mode=impersonate the agent acts as the person asking ...` | Impersonation worked, but Jane's own RBAC lacks the verb | Grant Jane (or her group) the RBAC from section 3 |
 | `impersonation is enabled but the command has no actor` | The command reached the agent without an actor (old control plane, or a broken client) | Upgrade the control plane; actors come from the login |
 | `refusing to impersonate system user/group ...` | The identity provider sent a `system:` name | Fix the identity provider's groups claim. The agent never impersonates `system:` |
-| Everything is denied for one person, and the audit log shows `oper8:<id>` | Their email is not verified in the identity provider | Verify the email. Do not bind RBAC to `oper8:` names |
-| Denied, though the person can do it with their own `kubectl` | The cluster knows them by another username (prefix, claim, IAM mapping) | Bind RBAC to the exact email oper8 impersonates, or align the cluster's username claim (section 2) |
+| Everything is denied for one person, and the audit log shows `kooper8:<id>` | Their email is not verified in the identity provider | Verify the email. Do not bind RBAC to `kooper8:` names |
+| Denied, though the person can do it with their own `kubectl` | The cluster knows them by another username (prefix, claim, IAM mapping) | Bind RBAC to the exact email kooper8 impersonates, or align the cluster's username claim (section 2) |
 | `debug sessions need write.mode=direct` | Debug is not available under impersonation | Use `write.mode=direct` for debug sessions |
 
 In the API server audit log, an impersonated request records the agent's ServiceAccount in `user` and the person in `impersonatedUser`, so every change is traceable to both.
@@ -334,7 +334,7 @@ In the API server audit log, an impersonated request records the agent's Service
 
 > **WARNING: Read this whole section before using anything in it. Do not use it by default.**
 >
-> Being able to impersonate **anyone** is the same as being **cluster-admin**: an identity that can impersonate any user or group can become a cluster administrator in one request. If you grant this to the oper8 agent, then anyone who compromises the agent pod, its ServiceAccount token, or the control plane's signing key holds cluster-admin over your cluster.
+> Being able to impersonate **anyone** is the same as being **cluster-admin**: an identity that can impersonate any user or group can become a cluster administrator in one request. If you grant this to the kooper8 agent, then anyone who compromises the agent pod, its ServiceAccount token, or the control plane's signing key holds cluster-admin over your cluster.
 >
 > **Grant impersonation only where it is needed, only for the identities that need it, and for as short a time as possible.** The restricted setup in section 4 is the right answer for almost every installation.
 
@@ -346,13 +346,13 @@ This is what you get when the `impersonate` rules have **no `resourceNames`**:
 
 ```yaml
 # DANGER: cluster-admin equivalent. Do not apply unless you have decided,
-# in writing, that the oper8 agent should hold cluster-admin power.
+# in writing, that the kooper8 agent should hold cluster-admin power.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-impersonate-unrestricted
+  name: kooper8-impersonate-unrestricted
   annotations:
-    oper8-danger: "cluster-admin equivalent: impersonates any user or group"
+    kooper8-danger: "cluster-admin equivalent: impersonates any user or group"
 rules:
   - apiGroups: [""]
     resources: ["users", "groups", "serviceaccounts"]
@@ -361,15 +361,15 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: oper8-impersonate-unrestricted
+  name: kooper8-impersonate-unrestricted
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oper8-impersonate-unrestricted
+  name: kooper8-impersonate-unrestricted
 subjects:
   - kind: ServiceAccount
-    name: oper8
-    namespace: oper8
+    name: kooper8
+    namespace: kooper8
 ```
 
 Why this equals cluster-admin:
@@ -378,13 +378,13 @@ Why this equals cluster-admin:
 - it can impersonate any user bound to `cluster-admin` (a break-glass account, for example);
 - it can impersonate any ServiceAccount, including controllers with wide rights.
 
-The agent's own `validateActor` refuses `system:` users and groups, and the control plane derives the actor from the login, so oper8's code would not ask for `system:masters`. **That is not a security boundary.** Anyone who gets the agent's ServiceAccount token can send their own requests with any `Impersonate-*` header. **RBAC is the real boundary.**
+The agent's own `validateActor` refuses `system:` users and groups, and the control plane derives the actor from the login, so kooper8's code would not ask for `system:masters`. **That is not a security boundary.** Anyone who gets the agent's ServiceAccount token can send their own requests with any `Impersonate-*` header. **RBAC is the real boundary.**
 
 The Helm chart will not render this: it refuses empty impersonation lists and `system:` entries. You would have to apply it by hand, which is deliberate.
 
 ### 6.2 Restricted impersonation of a cluster-admin person (break-glass)
 
-The safer way to let a specific administrator act with full rights through oper8 is to keep the agent's impersonation **restricted** and give that one person `cluster-admin`:
+The safer way to let a specific administrator act with full rights through kooper8 is to keep the agent's impersonation **restricted** and give that one person `cluster-admin`:
 
 ```yaml
 # 1. The agent may impersonate exactly this administrator (keep resourceNames).
@@ -392,7 +392,7 @@ write:
   mode: impersonate
   impersonate:
     users:
-      - admin-oncall@corp.com           # the verified email they log in to oper8 with
+      - admin-oncall@corp.com           # the verified email they log in to kooper8 with
     groups: []                          # list their groups too, or limit the claim
 ```
 
@@ -403,8 +403,8 @@ kind: ClusterRoleBinding
 metadata:
   name: breakglass-admin-oncall
   annotations:
-    oper8-danger: "cluster-admin; remove after the incident"
-    oper8-expires: "2026-12-11T00:00:00Z"
+    kooper8-danger: "cluster-admin; remove after the incident"
+    kooper8-expires: "2026-12-11T00:00:00Z"
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -425,7 +425,7 @@ Even here, the agent holds cluster-admin power **while** it may impersonate that
 - **Use a dedicated admin identity**, not a person's everyday email, and do not reuse the email of whoever happens to be logged in on the machine writing the manifests (section 2).
 - **Time-box it.** Remove the binding (or the user from `write.impersonate.users`) when the incident or task ends. Put an expiry in an annotation and check it.
 - **Scope the rest**: keep `write.apply` and node actions off unless needed, and prefer namespace-scoped RBAC (step 3, option A) and `write.namespaces` over all-namespace bindings where possible.
-- **Watch the audit log.** Alert on any request where the impersonated user is a cluster-admin or the impersonating user is the oper8 ServiceAccount outside an incident.
+- **Watch the audit log.** Alert on any request where the impersonated user is a cluster-admin or the impersonating user is the kooper8 ServiceAccount outside an incident.
 - **Rotate afterwards**: if you suspect the agent, its token or the signing key was exposed while the grant existed, treat the cluster as compromised by an admin.
 
 In short: **give impersonation only where it is needed, name every identity explicitly, and never let the agent impersonate anyone it does not have to.**

@@ -1,5 +1,5 @@
 apiVersion: v2
-name: oper8-agent
+name: kooper8-agent
 description: Outbound-only Kubernetes agent. Streams sanitized cluster state and runs signed, allowlisted actions.
 type: application
 version: 0.0.1

@@ -1,14 +1,14 @@
 name: release
 
 # Publishes the agent on a tag vX.Y.Z: the image (linux/amd64 and linux/arm64)
-# to ghcr.io/<owner>/oper8-agent and the chart to
-# oci://ghcr.io/<owner>/charts/oper8-agent, with the chart's image pinned by
+# to ghcr.io/<owner>/kooper8-agent and the chart to
+# oci://ghcr.io/<owner>/charts/kooper8-agent, with the chart's image pinned by
 # digest. Both are signed with cosign (keyless: the signature names this
 # workflow and tag). The GitHub release carries the image's SPDX SBOM (syft).
 # While this repository is public, the SBOM and SLSA build provenance are also
 # attested to the registry; GitHub does not store attestations for a private
 # repository owned by a user, so those steps are skipped while it is private. The control plane then installs it with
-# AGENT_CHART=oci://ghcr.io/<owner>/charts/oper8-agent AGENT_CHART_VERSION=X.Y.Z.
+# AGENT_CHART=oci://ghcr.io/<owner>/charts/kooper8-agent AGENT_CHART_VERSION=X.Y.Z.
 on:
   push:
     tags: ["v*"]
@@ -26,15 +26,15 @@ jobs:
       attestations: write # SBOM and SLSA provenance
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # go.mod resolves the protocol module from ../oper8-protocol.
-      # OPER8_REPOS_TOKEN: a read token for it while it is private; once
+      # go.mod resolves the protocol module from ../kooper8-protocol.
+      # KOOPER8_REPOS_TOKEN: a read token for it while it is private; once
       # it is public the job's own token is enough.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          repository: ${{ github.repository_owner }}/oper8-protocol
-          path: .oper8-protocol
-          token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
-      - run: mv .oper8-protocol ../oper8-protocol
+          repository: ${{ github.repository_owner }}/kooper8-protocol
+          path: .kooper8-protocol
+          token: ${{ secrets.KOOPER8_REPOS_TOKEN || github.token }}
+      - run: mv .kooper8-protocol ../kooper8-protocol
       # Pinned: release.sh reads the chart digest from `helm push` output.
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
         with:
@@ -68,7 +68,7 @@ jobs:
         with:
           image: ${{ steps.release.outputs.image }}@${{ steps.release.outputs.image_digest }}
           format: spdx-json
-          output-file: oper8-agent-${{ steps.release.outputs.version }}.spdx.json
+          output-file: kooper8-agent-${{ steps.release.outputs.version }}.spdx.json
           upload-artifact: false
           upload-release-assets: false
       # GitHub refuses attestations for a user-owned private repository.
@@ -78,7 +78,7 @@ jobs:
         with:
           subject-name: ${{ steps.release.outputs.image }}
           subject-digest: ${{ steps.release.outputs.image_digest }}
-          sbom-path: oper8-agent-${{ steps.release.outputs.version }}.spdx.json
+          sbom-path: kooper8-agent-${{ steps.release.outputs.version }}.spdx.json
           push-to-registry: true
       # How it was built: SLSA build provenance (this workflow, this commit).
       - name: Attest build provenance (image)
@@ -114,11 +114,11 @@ jobs:
             echo
             echo "$signed: see \"Verify a release\" in the README."
           } >notes.md
-          gh release create "$TAG" "oper8-agent-$VERSION.spdx.json" --title "oper8 agent $VERSION" --notes-file notes.md --verify-tag
+          gh release create "$TAG" "kooper8-agent-$VERSION.spdx.json" --title "kooper8 agent $VERSION" --notes-file notes.md --verify-tag
       - name: Summary
         run: |
           {
-            echo "### oper8 ${{ steps.release.outputs.version }}"
+            echo "### kooper8 ${{ steps.release.outputs.version }}"
             echo "- chart: \`${{ steps.release.outputs.chart }}\` version \`${{ steps.release.outputs.version }}\` (\`${{ steps.release.outputs.chart_digest }}\`)"
             echo "- image: \`${{ steps.release.outputs.image }}@${{ steps.release.outputs.image_digest }}\`"
             echo "- control plane: \`AGENT_CHART=${{ steps.release.outputs.chart }} AGENT_CHART_VERSION=${{ steps.release.outputs.version }}\`"

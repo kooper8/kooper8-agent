@@ -1,4 +1,4 @@
-oper8-agent installed for cluster "{{ .Values.clusterId }}" (write mode: {{ .Values.write.mode }}).
+kooper8-agent installed for cluster "{{ .Values.clusterId }}" (write mode: {{ .Values.write.mode }}).
 
 Check it enrolled and connected:
   kubectl -n {{ .Release.Namespace }} logs deploy/{{ .Release.Name }} | grep -E "certificate issued|connected to backend"

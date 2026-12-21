@@ -1,13 +1,13 @@
 # Security policy
 
-The oper8 agent runs inside your Kubernetes cluster, so a flaw in it is a
+The kooper8 agent runs inside your Kubernetes cluster, so a flaw in it is a
 flaw in your cluster. Thank you for reporting one.
 
 ## Reporting a vulnerability
 
 Report it privately: on this repository's **Security** tab, choose
 **Report a vulnerability**, or email
-[security@oper8.live](mailto:security@oper8.live). Please do not open a
+[security@kooper8.dev](mailto:security@kooper8.dev). Please do not open a
 public issue, discussion or pull request for a security problem.
 
 Include what you can:
@@ -29,7 +29,7 @@ What happens next:
   to release within 30 days, and we agree the disclosure date with you.
 
 We will not take legal action against research done in good faith that stays
-within this policy. That means testing only against clusters and oper8
+within this policy. That means testing only against clusters and kooper8
 accounts you own, never reading or changing other people's data, and giving
 us reasonable time to fix before you disclose.
 
@@ -42,9 +42,9 @@ installed with `helm upgrade` and keeps your values.
 
 In scope: this repository, meaning the agent, its Helm chart and manifests,
 its container image and its release pipeline. Also its wire protocol
-([oper8-protocol](https://github.com/oper8-live/oper8-protocol)).
+([kooper8-protocol](https://github.com/kooper8/kooper8-protocol)).
 
-Report flaws in the hosted control plane (oper8.live) the same way. They are
+Report flaws in the hosted control plane (kooper8.dev) the same way. They are
 in scope, but its code is not in this repository.
 
 Especially interesting:

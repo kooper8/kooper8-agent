@@ -8,8 +8,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
-	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
+	"github.com/kooper8/kooper8-protocol/protocol"
+	pb "github.com/kooper8/kooper8-protocol/protocol/kubeagentv2"
 )
 
 // The wire shapes are an explicit field allowlist, the second sanitization

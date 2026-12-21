@@ -1,4 +1,4 @@
-# oper8 agent: threat model
+# kooper8 agent: threat model
 
 What the agent protects, where the trust boundaries are, which attackers we
 consider, and what stops each of them. Every mitigation names where it lives,
@@ -7,9 +7,9 @@ says so.
 
 ## System in one paragraph
 
-The agent runs in your cluster (namespace `oper8`, one Deployment). It
+The agent runs in your cluster (namespace `kooper8`, one Deployment). It
 watches the Kubernetes API and streams pruned summaries of objects, metrics
-and events to the oper8 control plane over one **outbound** websocket with
+and events to the kooper8 control plane over one **outbound** websocket with
 mutual TLS. If you turn writes on, it also runs **commands** the control
 plane sends: allowlisted actions such as scale, restart and roll back, each
 signed with an Ed25519 key that you pin in the chart. People and AI agents
@@ -22,7 +22,7 @@ a dry run, the guardrails, approval when required, and signing.
 |---|---|---|
 | Cluster control | Kubernetes API, through the agent's ServiceAccount or impersonation | Whoever drives the agent's writes changes your workloads |
 | Secret and ConfigMap values, env vars, logs | In the cluster | Credentials and personal data must not leave the cluster |
-| Agent's client key and certificate | Secret `oper8-credentials` (generated in the cluster) | Lets a process pose as your cluster to the control plane |
+| Agent's client key and certificate | Secret `kooper8-credentials` (generated in the cluster) | Lets a process pose as your cluster to the control plane |
 | Join token | Secret, used once at enrollment | Exchanged once for the first certificate |
 | Command-signing public keys | Chart value `commandSigning.publicKeys` | Decide which commands the agent accepts |
 | Command-signing private keys | Control plane: Vault/OpenBao Transit or AWS KMS | Signing any command for your cluster |
@@ -31,7 +31,7 @@ a dry run, the guardrails, approval when required, and signing.
 ## Trust boundaries
 
 ```
- ┌───────────── your cluster ─────────────┐        ┌──────── oper8 control plane ────────┐
+ ┌───────────── your cluster ─────────────┐        ┌──────── kooper8 control plane ────────┐
  │  Kubernetes API ◄── agent (non-root)   │  wss   │ gateway ─ API ─ plans/guardrails    │
  │   (RBAC per tier)    │  verifies every ├───────►│   │         │                       │
  │                      │  command        │ mTLS,  │ signer (Vault/KMS)   audit log      │
@@ -59,7 +59,7 @@ a dry run, the guardrails, approval when required, and signing.
 
 ## Attackers and mitigations
 
-### A1. Network attacker between the cluster and oper8
+### A1. Network attacker between the cluster and kooper8
 
 Can see and tamper with traffic, but holds no keys.
 
@@ -105,13 +105,13 @@ The most powerful outside attacker: it can sign commands.
 
 ### A3. Compromised AI agent or prompt injection
 
-An AI client using oper8 over MCP is tricked, for example by text in a pod's
+An AI client using kooper8 over MCP is tricked, for example by text in a pod's
 logs or annotations, into proposing harmful changes.
 
 - **Proposals only.** The MCP server has no tool to approve, execute or
   revert, or to open a debug session. A test calls every tool and fails on
   any write other than plans, investigations and log reads
-  (oper8-cli `internal/mcp/contract_test.go`).
+  (kooper8-cli `internal/mcp/contract_test.go`).
 - **Scoped identity.** An agent identity has its own token, an owner, a role
   ceiling (operator at most), and a scope of clusters, namespaces and
   actions. Every refusal is audited. Pace and open-plan limits apply, and a
@@ -130,12 +130,12 @@ logs or annotations, into proposing harmful changes.
 
 ### A4. Attacker with access to the agent's namespace
 
-Can read Secrets in `oper8`, or exec into the agent pod if their RBAC allows.
+Can read Secrets in `kooper8`, or exec into the agent pod if their RBAC allows.
 
-- **They get the agent's identity.** The client key in `oper8-credentials`
+- **They get the agent's identity.** The client key in `kooper8-credentials`
   lets them connect as your cluster: they can send false state, and run any
   command signed for this cluster. They cannot forge commands. Treat the
-  `oper8` namespace like any namespace holding credentials, and grant no one
+  `kooper8` namespace like any namespace holding credentials, and grant no one
   access to it who should not drive the agent.
 - **Short-lived certificates** (24 h, renewed by the agent). Revoking the
   cluster in the console locks it out at the next renewal or reconnect.
@@ -190,7 +190,7 @@ Tampers with the image or the chart between our build and your cluster.
 - A compromised Kubernetes API server, node or container runtime. The agent
   runs on them and cannot defend against them.
 - Cluster administrators. They can change the agent's RBAC and values.
-- The security of the workloads oper8 observes.
+- The security of the workloads kooper8 observes.
 
 ## Known limitations
 
@@ -205,5 +205,5 @@ Tampers with the image or the chart between our build and your cluster.
   drops them in code. That is why they are off by default.
 - Debug sessions need the agent to create Roles and RoleBindings in their
   namespaces. Kubernetes allows that only with permissions the agent already
-  holds, and the agent's code limits itself to its `oper8-debug-*` grants.
+  holds, and the agent's code limits itself to its `kooper8-debug-*` grants.
   Enable them only where a shell beside a pod is acceptable.

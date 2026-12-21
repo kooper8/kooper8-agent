@@ -21,9 +21,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/oper8-live/oper8-agent/internal/collector"
-	"github.com/oper8-live/oper8-protocol/protocol"
-	"github.com/oper8-live/oper8-protocol/redact"
+	"github.com/kooper8/kooper8-agent/internal/collector"
+	"github.com/kooper8/kooper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/redact"
 )
 
 type typedClient[T runtime.Object] interface {

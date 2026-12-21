@@ -1,8 +1,8 @@
-# Deploying the oper8 agent: customer runbook
+# Deploying the kooper8 agent: customer runbook
 
-This runbook is for the platform or SRE team that installs the oper8 agent in their own Kubernetes cluster. It takes you from an empty cluster to a connected, hardened agent, explains every Helm value the chart accepts, and covers day-2 operations: upgrades, key rotation, re-enrollment and removal.
+This runbook is for the platform or SRE team that installs the kooper8 agent in their own Kubernetes cluster. It takes you from an empty cluster to a connected, hardened agent, explains every Helm value the chart accepts, and covers day-2 operations: upgrades, key rotation, re-enrollment and removal.
 
-Applies to: chart `oper8-agent`, Kubernetes 1.26 or later.
+Applies to: chart `kooper8-agent`, Kubernetes 1.26 or later.
 
 ---
 
@@ -72,14 +72,14 @@ The safeguards below hold whatever you configure:
 |---|---|---|---|
 | Cluster DNS | 53 UDP/TCP | DNS | Name resolution |
 | Kubernetes API server | 443 or 6443 | HTTPS | Watching resources and running actions |
-| oper8 agent gateway (`backend.url`) | 443 or 8443 | WSS with mutual TLS | The agent's stream |
-| oper8 enrollment endpoint (`backend.enrollUrl`) | 443 or 8444 | HTTPS | First enrollment and certificate renewal |
+| kooper8 agent gateway (`backend.url`) | 443 or 8443 | WSS with mutual TLS | The agent's stream |
+| kooper8 enrollment endpoint (`backend.enrollUrl`) | 443 or 8444 | HTTPS | First enrollment and certificate renewal |
 
-The exact hostnames and ports for your tenant are in the install command the console gives you. If your egress goes through an HTTP proxy, see [the proxy recipe](#64-behind-a-corporate-proxy). The proxy **must not decrypt TLS**: mutual TLS will fail through a TLS-inspecting proxy. Add the oper8 hosts to its bypass list.
+The exact hostnames and ports for your tenant are in the install command the console gives you. If your egress goes through an HTTP proxy, see [the proxy recipe](#64-behind-a-corporate-proxy). The proxy **must not decrypt TLS**: mutual TLS will fail through a TLS-inspecting proxy. Add the kooper8 hosts to its bypass list.
 
-### From oper8
+### From kooper8
 
-- An oper8 account that can add clusters (**Connect a cluster** in the console).
+- An kooper8 account that can add clusters (**Connect a cluster** in the console).
 - From the console's install command: the backend URLs, the CA bundle, the command-signing public key, and a join token.
 
 ---
@@ -90,9 +90,9 @@ Settle these before you install. Each one maps to Helm values in section 5.
 
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
-| 1 | **Cluster ID** | A DNS-1123 label, e.g. `prod-eu-1` | Choose a stable, meaningful name. It is the cluster's permanent identity in oper8 and in its certificate, and it cannot be changed later without re-enrolling |
-| 2 | **Namespace and release name** | Any | Use the defaults from the install command (`oper8` / `oper8`). The release name prefixes every object the chart creates, and **changing it later means re-enrolling** |
-| 3 | **Can oper8 change anything?** | `write.mode`: `none` / `impersonate` / `direct` | Start with `none`. When you enable actions, prefer `impersonate`, so your own RBAC decides and your API audit log names the real person |
+| 1 | **Cluster ID** | A DNS-1123 label, e.g. `prod-eu-1` | Choose a stable, meaningful name. It is the cluster's permanent identity in kooper8 and in its certificate, and it cannot be changed later without re-enrolling |
+| 2 | **Namespace and release name** | Any | Use the defaults from the install command (`kooper8` / `kooper8`). The release name prefixes every object the chart creates, and **changing it later means re-enrolling** |
+| 3 | **Can kooper8 change anything?** | `write.mode`: `none` / `impersonate` / `direct` | Start with `none`. When you enable actions, prefer `impersonate`, so your own RBAC decides and your API audit log names the real person |
 | 4 | **Where can it act?** | `write.namespaces`, `logs.namespaces` | Scope to application namespaces when you can. Note that scoping writes disables node actions (cordon, drain) |
 | 5 | **Logs** | `logs.enabled` | Turn it on if you want investigations to read logs. Add redaction patterns for any secret formats specific to your organization |
 | 6 | **Extra visibility** | `collect.*` | Turn on only what you will use. Several of these widen RBAC more than their names suggest (section 7) |
@@ -105,20 +105,20 @@ Settle these before you install. Each one maps to Helm values in section 5.
 
 ### 4.1 Get the install command
 
-1. In the oper8 console, open **Connect a cluster**.
+1. In the kooper8 console, open **Connect a cluster**.
 2. Enter the **cluster ID** you chose (decision 1).
 3. Copy the command it shows. It looks like this:
 
    ```bash
-   helm upgrade --install oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <version> \
-     -n oper8 --create-namespace -f - <<'EOF'
+   helm upgrade --install kooper8 oci://ghcr.io/kooper8/charts/kooper8-agent --version <version> \
+     -n kooper8 --create-namespace -f - <<'EOF'
    backend:
      caBundle: |
        -----BEGIN CERTIFICATE-----
        ...
        -----END CERTIFICATE-----
-     enrollUrl: https://enroll.<your-oper8-host>
-     url: wss://gateway.<your-oper8-host>/agent
+     enrollUrl: https://enroll.<your-kooper8-host>
+     url: wss://gateway.<your-kooper8-host>/agent
    clusterId: prod-eu-1
    commandSigning:
      publicKeys: |
@@ -135,18 +135,18 @@ Teams that automate can request the same thing from the API: `POST /join-tokens`
 
 ### 4.2 (Recommended) Verify the image and chart
 
-Releases are signed with cosign (keyless) by oper8's release workflow. Confirm what you are about to run:
+Releases are signed with cosign (keyless) by kooper8's release workflow. Confirm what you are about to run:
 
 ```bash
 # Which image digest does this chart version pin?
-helm show values oci://ghcr.io/oper8-live/charts/oper8-agent --version <version> | grep -A4 '^image:'
+helm show values oci://ghcr.io/kooper8/charts/kooper8-agent --version <version> | grep -A4 '^image:'
 
-cosign verify ghcr.io/oper8-live/oper8-agent@sha256:<image digest> \
-  --certificate-identity-regexp 'https://github.com/oper8-live/oper8-agent/.github/workflows/release.yml@refs/tags/v.+' \
+cosign verify ghcr.io/kooper8/kooper8-agent@sha256:<image digest> \
+  --certificate-identity-regexp 'https://github.com/kooper8/kooper8-agent/.github/workflows/release.yml@refs/tags/v.+' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
-cosign verify ghcr.io/oper8-live/charts/oper8-agent@sha256:<chart digest> \
-  --certificate-identity-regexp 'https://github.com/oper8-live/oper8-agent/.github/workflows/release.yml@refs/tags/v.+' \
+cosign verify ghcr.io/kooper8/charts/kooper8-agent@sha256:<chart digest> \
+  --certificate-identity-regexp 'https://github.com/kooper8/kooper8-agent/.github/workflows/release.yml@refs/tags/v.+' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
@@ -154,14 +154,14 @@ cosign verify ghcr.io/oper8-live/charts/oper8-agent@sha256:<chart digest> \
 
 You can paste the command as it is. For production, save its values block to a file you keep under version control, **without the join token**, and add your own settings to it. A values file can be reviewed, compared and reapplied, which a string of `--set` flags cannot.
 
-`oper8-values.yaml`:
+`kooper8-values.yaml`:
 
 ```yaml
 clusterId: prod-eu-1
 
 backend:
-  url: wss://gateway.<your-oper8-host>/agent
-  enrollUrl: https://enroll.<your-oper8-host>
+  url: wss://gateway.<your-kooper8-host>/agent
+  enrollUrl: https://enroll.<your-kooper8-host>
   caBundle: |
     -----BEGIN CERTIFICATE-----
     ...
@@ -192,9 +192,9 @@ Keep the join token out of the file. Choose one of these ways to supply it:
 **Option B: create the Secret yourself** (keeps the token out of Helm's release history, and suits GitOps or secret managers):
 
 ```bash
-kubectl create namespace oper8
-kubectl -n oper8 create secret generic oper8-join-token --from-literal=token=op8t_...
-# then in values:  existingJoinTokenSecret: oper8-join-token
+kubectl create namespace kooper8
+kubectl -n kooper8 create secret generic kooper8-join-token --from-literal=token=op8t_...
+# then in values:  existingJoinTokenSecret: kooper8-join-token
 ```
 
 ### 4.4 Validate before you apply
@@ -202,32 +202,32 @@ kubectl -n oper8 create secret generic oper8-join-token --from-literal=token=op8
 The chart refuses unsafe or incomplete settings when it renders. Catch mistakes before anything reaches the cluster:
 
 ```bash
-helm template oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <version> \
-  -n oper8 -f oper8-values-prod.yaml --set joinToken=placeholder > /dev/null && echo OK
+helm template kooper8 oci://ghcr.io/kooper8/charts/kooper8-agent --version <version> \
+  -n kooper8 -f kooper8-values-prod.yaml --set joinToken=placeholder > /dev/null && echo OK
 ```
 
 To review exactly which RBAC you are about to grant:
 
 ```bash
-helm template oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <version> \
-  -n oper8 -f oper8-values-prod.yaml --set joinToken=placeholder \
+helm template kooper8 oci://ghcr.io/kooper8/charts/kooper8-agent --version <version> \
+  -n kooper8 -f kooper8-values-prod.yaml --set joinToken=placeholder \
   | yq 'select(.kind == "ClusterRole" or .kind == "Role")'
 ```
 
 ### 4.5 Install
 
 ```bash
-helm upgrade --install oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <version> \
-  -n oper8 --create-namespace \
-  -f oper8-values-prod.yaml \
+helm upgrade --install kooper8 oci://ghcr.io/kooper8/charts/kooper8-agent --version <version> \
+  -n kooper8 --create-namespace \
+  -f kooper8-values-prod.yaml \
   --set joinToken=op8t_...          # omit if you used existingJoinTokenSecret
 ```
 
 ### 4.6 Verify
 
 ```bash
-kubectl -n oper8 rollout status deploy/oper8
-kubectl -n oper8 logs deploy/oper8 | grep -E 'agent started|agent certificate issued|connected to backend|informer caches synced|snapshot sent'
+kubectl -n kooper8 rollout status deploy/kooper8
+kubectl -n kooper8 logs deploy/kooper8 | grep -E 'agent started|agent certificate issued|connected to backend|informer caches synced|snapshot sent'
 ```
 
 A healthy first start logs, in order:
@@ -248,22 +248,22 @@ In the console, the cluster shows as **connected** within a few seconds.
 1. **Enforce the restricted Pod Security Standard** on the namespace (the agent already complies):
 
    ```bash
-   kubectl label ns oper8 pod-security.kubernetes.io/enforce=restricted
+   kubectl label ns kooper8 pod-security.kubernetes.io/enforce=restricted
    ```
 
-2. **Remove the spent join token.** After the first successful start, the agent's own credentials are stored in the `oper8-credentials` Secret.
+2. **Remove the spent join token.** After the first successful start, the agent's own credentials are stored in the `kooper8-credentials` Secret.
 
    ```bash
    # If you used --set joinToken: upgrade without it
-   helm upgrade oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <version> \
-     -n oper8 -f oper8-values-prod.yaml
+   helm upgrade kooper8 oci://ghcr.io/kooper8/charts/kooper8-agent --version <version> \
+     -n kooper8 -f kooper8-values-prod.yaml
    # If you used existingJoinTokenSecret: delete your Secret, then remove the value
-   kubectl -n oper8 delete secret oper8-join-token
+   kubectl -n kooper8 delete secret kooper8-join-token
    ```
 
-3. **Tighten egress to the oper8 hostnames** if your CNI supports FQDN rules (Cilium, Calico Enterprise and others). See [the network policy recipe](#69-network-policy).
+3. **Tighten egress to the kooper8 hostnames** if your CNI supports FQDN rules (Cilium, Calico Enterprise and others). See [the network policy recipe](#69-network-policy).
 
-4. **Protect the credentials Secret.** Only the agent and cluster administrators should be able to read Secrets in the `oper8` namespace.
+4. **Protect the credentials Secret.** Only the agent and cluster administrators should be able to read Secrets in the `kooper8` namespace.
 
 ---
 
@@ -279,7 +279,7 @@ Conventions:
 
 | Value | Type | Default | Required | Description |
 |---|---|---|---|---|
-| `clusterId` | string | `""` | **Yes** | The cluster's identity in oper8. It must be a DNS-1123 label (lowercase letters, digits and `-`, 1–63 characters, starting and ending with a letter or digit) and must **match the cluster ID the join token was created for**. It becomes the CN of the agent's certificate. Changing it means a new cluster in oper8 and a new enrollment |
+| `clusterId` | string | `""` | **Yes** | The cluster's identity in kooper8. It must be a DNS-1123 label (lowercase letters, digits and `-`, 1–63 characters, starting and ending with a letter or digit) and must **match the cluster ID the join token was created for**. It becomes the CN of the agent's certificate. Changing it means a new cluster in kooper8 and a new enrollment |
 | `backend.url` | string | `wss://agents.example.com/agent` | **Yes** (the default is a placeholder) | The agent gateway's websocket URL. Must start with `wss://`; plain `ws://` is refused |
 | `backend.enrollUrl` | string | `https://agents.example.com:8444` | **Yes** (the default is a placeholder) | The enrollment and renewal endpoint. Must start with `https://` |
 | `backend.caBundle` | string (PEM) | `""` | **Yes** | The CA certificate(s) the agent pins for both endpoints. Must contain `BEGIN CERTIFICATE`. **System roots are not trusted**, so this bundle alone decides whom the agent will talk to. Set it from a file with `--set-file backend.caBundle=ca.crt` |
@@ -302,8 +302,8 @@ The agent needs a token only when it has no valid stored certificate: on first i
 | `write.namespaces` | list | `[]` (all) | Restricts actions (and, under `direct`, the agent's write RBAC) to these namespaces, binding them with RoleBindings instead of a ClusterRoleBinding. **Setting this disables node actions** (cordon, uncordon, drain), because nodes are not namespaced. Each entry must be a DNS-1123 label |
 | `write.maxReplicas` | integer | `50` | The highest replica count `scale_deployment` and `scale_statefulset` may set. The agent refuses larger values whatever the signed command says |
 | `write.apply` | bool | `false` | Also allow `apply_manifest`: an approved change plan server-side-applies **one** object of these namespaced kinds: Deployment, StatefulSet, DaemonSet, Job, CronJob, Service, ConfigMap, HorizontalPodAutoscaler, PodDisruptionBudget. Never Secrets, RBAC, webhooks, CRDs, Namespaces or nodes. The agent refuses pod specs that reach the node (privileged, `hostPath`, host namespaces, added capabilities, `hostPort`, `nodeName`). Needs `write.mode` to be `direct` or `impersonate`. Under `direct`, the ServiceAccount gets `get`/`create`/`patch`/`delete` on those kinds (scoped by `write.namespaces`); under `impersonate` it gets nothing extra |
-| `write.impersonate.users` | list | `[]` | The exact Kubernetes usernames the agent may impersonate. oper8 impersonates a person **by their verified email address** from your identity provider (for example `jane@example.com`). If the identity provider has not marked the email verified, oper8 uses `oper8:<user id>` instead, a name your RBAC will not match, so the action fails safe. Names starting with `system:` are refused. To see the exact name oper8 uses for someone, open one of their actions in the oper8 audit log: `onBehalfOf` is the username, `onBehalfOfGroups` the groups |
-| `write.impersonate.groups` | list | `[]` | The exact groups the agent may impersonate. oper8 passes the person's identity-provider groups along with their username. `system:` groups are refused |
+| `write.impersonate.users` | list | `[]` | The exact Kubernetes usernames the agent may impersonate. kooper8 impersonates a person **by their verified email address** from your identity provider (for example `jane@example.com`). If the identity provider has not marked the email verified, kooper8 uses `kooper8:<user id>` instead, a name your RBAC will not match, so the action fails safe. Names starting with `system:` are refused. To see the exact name kooper8 uses for someone, open one of their actions in the kooper8 audit log: `onBehalfOf` is the username, `onBehalfOfGroups` the groups |
+| `write.impersonate.groups` | list | `[]` | The exact groups the agent may impersonate. kooper8 passes the person's identity-provider groups along with their username. `system:` groups are refused |
 
 **Allowed actions** (they run only if `write.mode` is not `none`, and only after a signed command):
 
@@ -318,13 +318,13 @@ The agent needs a token only when it has no valid stored certificate: on first i
 | `apply_manifest` | See `write.apply` | Only with `write.apply=true` |
 | `debug_pod` | Pod | Only with `write.debug.enabled=true` |
 
-> **Impersonation must be complete.** Kubernetes checks every attribute that is impersonated. When oper8 acts for `jane@example.com` in groups `sre` and `oncall`, the agent needs permission to impersonate the user **and each group**, or the API server refuses the action. List every operator's email under `users` and every group they carry under `groups`, or ask your identity-provider admin to limit the groups claim sent to oper8. Impersonation also grants nothing by itself: the people you list still need ordinary RBAC (for example `patch` on deployments) for the actions you expect them to take.
+> **Impersonation must be complete.** Kubernetes checks every attribute that is impersonated. When kooper8 acts for `jane@example.com` in groups `sre` and `oncall`, the agent needs permission to impersonate the user **and each group**, or the API server refuses the action. List every operator's email under `users` and every group they carry under `groups`, or ask your identity-provider admin to limit the groups claim sent to kooper8. Impersonation also grants nothing by itself: the people you list still need ordinary RBAC (for example `patch` on deployments) for the actions you expect them to take.
 
 > **Never leave impersonation unrestricted.** Being able to impersonate anyone is equivalent to cluster-admin. The chart refuses `write.mode=impersonate` when both lists are empty.
 
 ### 5.4 Debug sessions (`write.debug.*`)
 
-Just-in-time debugging. After a plan is approved, the agent adds an ephemeral container to one pod and creates a temporary Role and RoleBinding (`oper8-debug-*`) that lets **the person who asked** `kubectl attach` to that pod only, as their own Kubernetes user. The grant is deleted when the session expires.
+Just-in-time debugging. After a plan is approved, the agent adds an ephemeral container to one pod and creates a temporary Role and RoleBinding (`kooper8-debug-*`) that lets **the person who asked** `kubectl attach` to that pod only, as their own Kubernetes user. The grant is deleted when the session expires.
 
 | Value | Type | Default | Description |
 |---|---|---|---|
@@ -333,7 +333,7 @@ Just-in-time debugging. After a plan is approved, the agent adds an ephemeral co
 | `write.debug.maxMinutes` | integer | `60` | The longest session, 1 to 60 minutes |
 | `write.debug.namespaces` | list | `[]` | The namespaces debug sessions may run in. If empty, `write.namespaces` applies; if both are empty, every namespace |
 
-> **Security note.** With debug enabled, the agent's ServiceAccount can add a container to any pod in the debug namespaces and can create Roles and RoleBindings there (RBAC cannot limit creation to a name pattern; the agent limits itself in code to its `oper8-debug-*` grants). Scope it to the namespaces where you need it.
+> **Security note.** With debug enabled, the agent's ServiceAccount can add a container to any pod in the debug namespaces and can create Roles and RoleBindings there (RBAC cannot limit creation to a name pattern; the agent limits itself in code to its `kooper8-debug-*` grants). Scope it to the namespaces where you need it.
 
 ### 5.5 Logs (`logs.*`)
 
@@ -364,7 +364,7 @@ The agent always collects the built-in kinds, as summaries with an allowlist of 
 | `collect.configMapMetadata` | bool | `false` | Collect ConfigMap names, labels and owners, **never their data** | ⚠ RBAC cannot grant metadata-only access: the ServiceAccount gets `list`/`watch` on ConfigMaps, which would let it read values |
 | `collect.secretMetadata` | bool | `false` | Collect Secret names, labels and owners, **never their data** | ⚠ Same as above, for **Secrets**: the ServiceAccount could read every Secret in the cluster. The agent does not, but weigh it |
 | `collect.helmReleases` | bool | `false` | Helm release history (release, revision, status, time) from the Secrets Helm keeps, as `HelmRevision`. The encoded release (chart, values, manifest) is never read | ⚠ Needs `list`/`watch` on Secrets, as with `secretMetadata` |
-| `collect.rbac` | bool | `false` | Roles, ClusterRoles and their bindings (rules and subjects), for the RBAC analyzer: who may read Secrets, who holds cluster-admin, who may escalate | Read-only, but it maps your cluster's permissions for oper8 |
+| `collect.rbac` | bool | `false` | Roles, ClusterRoles and their bindings (rules and subjects), for the RBAC analyzer: who may read Secrets, who holds cluster-admin, who may escalate | Read-only, but it maps your cluster's permissions for kooper8 |
 | `collect.apiServerMetrics` | bool | `false` | Lets the agent read the API server's `/metrics` for upgrade readiness: which deprecated APIs clients still call, and in which release they are removed. Read on request only | `get` on the `/metrics` non-resource URL |
 | `collect.vulnerabilityReports` | bool | `false` | Lets the agent list Trivy Operator's `VulnerabilityReports` for the CVE inventory (image, owner, CVE, package, versions, severity, title). Needs Trivy Operator installed | `list` on `vulnerabilityreports.aquasecurity.github.io` |
 | `collect.extraResources` | list | `[]` | Custom resources to collect, **metadata only**, as `group/resource` (the plural resource name, not the kind), e.g. `[argoproj.io/applications, cert-manager.io/certificates]`. At most 32 | `list`/`watch` on each |
@@ -379,12 +379,12 @@ kubectl api-resources --api-group=argoproj.io -o wide   # NAME column = resource
 
 | Value | Type | Default | Description |
 |---|---|---|---|
-| `image.repository` | string | `ghcr.io/oper8-live/oper8-agent` | Image repository. Point it at your mirror for private or air-gapped registries |
-| `image.tag` | string | `""` (the chart's `appVersion`) | Image tag. Also reported to oper8 as the agent version |
+| `image.repository` | string | `ghcr.io/kooper8/kooper8-agent` | Image repository. Point it at your mirror for private or air-gapped registries |
+| `image.tag` | string | `""` (the chart's `appVersion`) | Image tag. Also reported to kooper8 as the agent version |
 | `image.digest` | string | `""` | `sha256:...`. **When set it takes precedence over the tag.** Recommended in production |
 | `image.pullPolicy` | string | `IfNotPresent` | Standard Kubernetes pull policy |
 
-> The chart has no `imagePullSecrets` value. For a private registry, attach the pull secret to the agent's ServiceAccount (its name is the release name) after install: `kubectl -n oper8 patch sa oper8 -p '{"imagePullSecrets":[{"name":"my-registry"}]}'`, then `kubectl -n oper8 rollout restart deploy/oper8`. You can also configure node-level registry credentials.
+> The chart has no `imagePullSecrets` value. For a private registry, attach the pull secret to the agent's ServiceAccount (its name is the release name) after install: `kubectl -n kooper8 patch sa kooper8 -p '{"imagePullSecrets":[{"name":"my-registry"}]}'`, then `kubectl -n kooper8 rollout restart deploy/kooper8`. You can also configure node-level registry credentials.
 
 ### 5.8 Runtime
 
@@ -397,7 +397,7 @@ kubectl api-resources --api-group=argoproj.io -o wide   # NAME column = resource
 #### Measured footprint
 
 From the control plane's kind end-to-end test with `LOAD_PODS=2000
-LOAD_NODES=50` (`oper8-controlplane/scripts/e2e-kind.sh`), measured
+LOAD_NODES=50` (`kooper8-controlplane/scripts/e2e-kind.sh`), measured
 2026-12-15 on Kubernetes 1.37 (kind, kwok nodes). Every collection option
 was on (ConfigMap metadata, Helm releases, RBAC objects, a custom resource,
 API server metrics), and each pod had two containers, 20 environment
@@ -421,7 +421,7 @@ while many pods are created and deleted.
 
 | Value | Type | Default | Description |
 |---|---|---|---|
-| `ha.enabled` | bool | `false` | Run several replicas with one leader. The replicas elect a leader with a Lease (`<release>-leader`); only the leader connects to oper8, renews the certificate and runs commands. The others keep their caches synced and take over within about 15 s if the leader goes away (at once if it stops cleanly). Each command the leader accepts is recorded in the ConfigMap `<release>-commands` before it runs (no record, no command), so the next leader never runs it again and knows which commands were cut off mid-way |
+| `ha.enabled` | bool | `false` | Run several replicas with one leader. The replicas elect a leader with a Lease (`<release>-leader`); only the leader connects to kooper8, renews the certificate and runs commands. The others keep their caches synced and take over within about 15 s if the leader goes away (at once if it stops cleanly). Each command the leader accepts is recorded in the ConfigMap `<release>-commands` before it runs (no record, no command), so the next leader never runs it again and knows which commands were cut off mid-way |
 | `ha.replicas` | int | `2` | At least 2 |
 | `ha.podDisruptionBudget` | bool | `true` | Keeps one replica up through node drains |
 | `ha.antiAffinity` | string | `soft` | `soft` prefers, `hard` requires, one replica per node. Ignored when `affinity` is set |
@@ -440,22 +440,22 @@ What is exported (counts and action names only, never cluster data):
 
 | Metric | Meaning |
 |---|---|
-| `oper8_agent_backend_connected` | 1 while connected to oper8 |
-| `oper8_agent_backend_connects_total`, `oper8_agent_backend_connection_errors_total` | Connections made, and lost or failed: reconnects |
-| `oper8_agent_outbox_frames`, `oper8_agent_last_frame_sent_timestamp_seconds` | Stream lag: frames waiting, and when the last one was delivered |
-| `oper8_agent_outbox_dropped_total` | State frames dropped on a full outbox (the next snapshot repairs them; command results are never dropped) |
-| `oper8_agent_commands_total{action,result}` | Commands by result: `executed`, `failed`, `rejected` (signature, replay, expiry, not the leader; action `unknown` since an unverified payload is not trusted) and `denied` (this agent's policy) |
+| `kooper8_agent_backend_connected` | 1 while connected to kooper8 |
+| `kooper8_agent_backend_connects_total`, `kooper8_agent_backend_connection_errors_total` | Connections made, and lost or failed: reconnects |
+| `kooper8_agent_outbox_frames`, `kooper8_agent_last_frame_sent_timestamp_seconds` | Stream lag: frames waiting, and when the last one was delivered |
+| `kooper8_agent_outbox_dropped_total` | State frames dropped on a full outbox (the next snapshot repairs them; command results are never dropped) |
+| `kooper8_agent_commands_total{action,result}` | Commands by result: `executed`, `failed`, `rejected` (signature, replay, expiry, not the leader; action `unknown` since an unverified payload is not trusted) and `denied` (this agent's policy) |
 | `go_*`, `process_*` | Memory, CPU, goroutines |
 
 ### 5.9 Networking
 
 | Value | Type | Default | Description |
 |---|---|---|---|
-| `proxy.httpsProxy` | string | `""` | An HTTP CONNECT proxy for the agent's connections to oper8 (gateway and enrollment), e.g. `http://proxy.corp:3128`. **It must not intercept TLS** |
+| `proxy.httpsProxy` | string | `""` | An HTTP CONNECT proxy for the agent's connections to kooper8 (gateway and enrollment), e.g. `http://proxy.corp:3128`. **It must not intercept TLS** |
 | `proxy.noProxy` | string | `""` | A comma-separated bypass list. Include the API server, e.g. `kubernetes.default.svc,.svc,.cluster.local,10.0.0.0/8` |
 | `hostAliases` | list | `[]` | Extra `/etc/hosts` entries for the pod, in the standard Kubernetes `hostAliases` format, for split-horizon DNS or private endpoints |
 | `networkPolicy.enabled` | bool | `true` | Creates a NetworkPolicy: **no ingress**; egress only to DNS (53 UDP/TCP) and the TCP ports below, to any destination. Kubelet probes are not affected |
-| `networkPolicy.egressPorts` | list of int | `[443, 6443, 8443, 8444]` | Allowed egress TCP ports: the API server (443/6443) and oper8 (443/8443/8444). Add your API server's port if it differs (e.g. some managed services use other ports) or your proxy's port |
+| `networkPolicy.egressPorts` | list of int | `[443, 6443, 8443, 8444]` | Allowed egress TCP ports: the API server (443/6443) and kooper8 (443/8443/8444). Add your API server's port if it differs (e.g. some managed services use other ports) or your proxy's port |
 
 ### 5.10 Scheduling
 
@@ -480,7 +480,7 @@ These settings are fixed on purpose. You cannot change them through values:
 
 ## 6. Configuration recipes
 
-Each recipe is a values fragment to merge into `oper8-values.yaml` (identity, backend and signing key as in step 4.3).
+Each recipe is a values fragment to merge into `kooper8-values.yaml` (identity, backend and signing key as in step 4.3).
 
 ### 6.1 Read-only observability (the default)
 
@@ -522,8 +522,8 @@ kubectl create clusterrolebinding sre-edit --clusterrole=edit --group=sre
 To switch an existing install to this mode with `--set` instead of the values file, quote the lists, and separate several entries with commas:
 
 ```bash
-helm upgrade oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <version> -n oper8 \
-  -f oper8-values-prod.yaml \
+helm upgrade kooper8 oci://ghcr.io/kooper8/charts/kooper8-agent --version <version> -n kooper8 \
+  -f kooper8-values-prod.yaml \
   --set write.mode=impersonate \
   --set 'write.impersonate.users={jane@example.com,ali@example.com}' \
   --set 'write.impersonate.groups={sre,oncall}'
@@ -568,18 +568,18 @@ write:
 
 ```bash
 # Mirror the image and chart
-crane copy ghcr.io/oper8-live/oper8-agent@sha256:<digest> registry.example.com/oper8/oper8-agent@sha256:<digest>
-helm pull oci://ghcr.io/oper8-live/charts/oper8-agent --version <version>
-helm push oper8-agent-<version>.tgz oci://registry.example.com/charts
+crane copy ghcr.io/kooper8/kooper8-agent@sha256:<digest> registry.example.com/kooper8/kooper8-agent@sha256:<digest>
+helm pull oci://ghcr.io/kooper8/charts/kooper8-agent --version <version>
+helm push kooper8-agent-<version>.tgz oci://registry.example.com/charts
 ```
 
 ```yaml
 image:
-  repository: registry.example.com/oper8/oper8-agent
+  repository: registry.example.com/kooper8/kooper8-agent
   digest: sha256:<digest>
 ```
 
-The cluster still needs outbound access to the oper8 gateway and enrollment endpoint, directly or through a proxy.
+The cluster still needs outbound access to the kooper8 gateway and enrollment endpoint, directly or through a proxy.
 
 ### 6.8 Dedicated system node pool
 
@@ -602,10 +602,10 @@ networkPolicy:
 ```yaml
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
-metadata: { name: oper8-agent, namespace: oper8 }
+metadata: { name: kooper8-agent, namespace: kooper8 }
 spec:
   endpointSelector:
-    matchLabels: { app.kubernetes.io/name: oper8-agent }
+    matchLabels: { app.kubernetes.io/name: kooper8-agent }
   ingress: []
   egress:
     - toEndpoints:
@@ -615,15 +615,15 @@ spec:
           rules: { dns: [{ matchPattern: "*" }] }
     - toEntities: [kube-apiserver]
     - toFQDNs:
-        - matchName: gateway.<your-oper8-host>
-        - matchName: enroll.<your-oper8-host>
+        - matchName: gateway.<your-kooper8-host>
+        - matchName: enroll.<your-kooper8-host>
       toPorts:
         - ports: [{ port: "443" }, { port: "8443" }, { port: "8444" }]
 ```
 
 ### 6.10 Vulnerability scanning with Trivy Operator
 
-oper8 does not scan images. It reads the `VulnerabilityReports` that [Trivy Operator](https://aquasecurity.github.io/trivy-operator/) writes for each running workload and shows them as the CVE inventory. Each read is a signed, audited command. The agent sends the image, its owner and each finding (CVE, package, versions, severity, title), never the scanned files. Install Trivy Operator first, then let the agent read its reports.
+kooper8 does not scan images. It reads the `VulnerabilityReports` that [Trivy Operator](https://aquasecurity.github.io/trivy-operator/) writes for each running workload and shows them as the CVE inventory. Each read is a signed, audited command. The agent sends the image, its owner and each finding (CVE, package, versions, severity, title), never the scanned files. Install Trivy Operator first, then let the agent read its reports.
 
 **1. Install Trivy Operator.** Pin a chart version you have reviewed (`helm search repo aqua/trivy-operator --versions`):
 
@@ -634,7 +634,7 @@ helm upgrade --install trivy-operator aqua/trivy-operator --version <version> \
   -n trivy-system --create-namespace -f trivy-values-prod.yaml
 ```
 
-A starting `trivy-values.yaml`. Only vulnerability scanning is needed for oper8. The settings below are sized for clusters that run Java images (see the Java notes further down):
+A starting `trivy-values.yaml`. Only vulnerability scanning is needed for kooper8. The settings below are sized for clusters that run Java images (see the Java notes further down):
 
 ```yaml
 operator:
@@ -642,7 +642,7 @@ operator:
   scanJobsConcurrentLimit: 3       # default 10: each job downloads databases and unpacks an image
   builtInTrivyServer: true         # one in-cluster Trivy server downloads the vulnerability DB once,
                                    # instead of every scan job downloading it
-  # Optional: turn off what oper8 does not read, to save jobs and memory
+  # Optional: turn off what kooper8 does not read, to save jobs and memory
   configAuditScannerEnabled: false
   rbacAssessmentScannerEnabled: false
   infraAssessmentScannerEnabled: false
@@ -668,11 +668,11 @@ The first reports take a few minutes, longer on large clusters. Scan jobs are na
 **2. Let the agent read the reports.** This adds `list` on `vulnerabilityreports.aquasecurity.github.io` to the agent's read role:
 
 ```bash
-helm upgrade oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <version> -n oper8 \
-  -f oper8-values-prod.yaml --set collect.vulnerabilityReports=true
+helm upgrade kooper8 oci://ghcr.io/kooper8/charts/kooper8-agent --version <version> -n kooper8 \
+  -f kooper8-values-prod.yaml --set collect.vulnerabilityReports=true
 ```
 
-Keep `collect.vulnerabilityReports: true` in `oper8-values.yaml` afterwards. Until both steps are done, the console's Vulnerabilities page lists the cluster as **not scanned**, with the reason (`no_scanner`, `forbidden`, `agent_outdated`) and these steps.
+Keep `collect.vulnerabilityReports: true` in `kooper8-values.yaml` afterwards. Until both steps are done, the console's Vulnerabilities page lists the cluster as **not scanned**, with the reason (`no_scanner`, `forbidden`, `agent_outdated`) and these steps.
 
 **What the console shows while scanning:**
 
@@ -688,7 +688,7 @@ Keep `collect.vulnerabilityReports: true` in `oper8-values.yaml` afterwards. Unt
 Java images are where Trivy Operator most often fails or reports less than you expect. Plan for it before you roll scanning out.
 
 - **The Java database is large, and scan jobs fetch it.** For images that contain JARs, Trivy needs the separate Java database (`trivy-java-db`) to identify each JAR. It is hundreds of megabytes and grows over time. The built-in Trivy server removes only the main database download: JAR analysis runs in the scan job, so each job can still fetch the Java database. With the default `scanJobTimeout: 5m`, 500M memory limit and 10 concurrent jobs, Java scans commonly **time out**, get **OOMKilled**, are **evicted for ephemeral storage**, or hit **registry rate limits** (`TOOMANYREQUESTS`) when many start at once. The values above (longer timeouts, 2G memory, ephemeral storage, 3 concurrent jobs) are the fix. Raise them further for very large images.
-- **A failed scan leaves no report.** The image stays "being scanned" and then "nothing is scanning it" in oper8. It never shows as clean. Check the job:
+- **A failed scan leaves no report.** The image stays "being scanned" and then "nothing is scanning it" in kooper8. It never shows as clean. Check the job:
   ```bash
   kubectl -n trivy-system get jobs | grep scan-vulnerabilityreport
   kubectl -n trivy-system describe job <job>          # DeadlineExceeded = timeout; look for OOMKilled / Evicted on its pod
@@ -735,39 +735,39 @@ All permissions are granted to the ServiceAccount `<release>` in the release nam
 2. Check that your values still render:
 
    ```bash
-   helm template oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <new> -n oper8 -f oper8-values-prod.yaml > /dev/null
+   helm template kooper8 oci://ghcr.io/kooper8/charts/kooper8-agent --version <new> -n kooper8 -f kooper8-values-prod.yaml > /dev/null
    ```
 
 3. Upgrade, **with the same release name and namespace**:
 
    ```bash
-   helm upgrade oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <new> -n oper8 -f oper8-values-prod.yaml
+   helm upgrade kooper8 oci://ghcr.io/kooper8/charts/kooper8-agent --version <new> -n kooper8 -f kooper8-values-prod.yaml
    ```
 
 4. Check that the logs show `loaded stored agent certificate` and `connected to backend`.
 
-No join token is needed: the agent keeps its identity in `oper8-credentials`, which Helm never overwrites.
+No join token is needed: the agent keeps its identity in `kooper8-credentials`, which Helm never overwrites.
 
-> **Prefer `-f oper8-values.yaml` over `--reuse-values`.** `--reuse-values` keeps the previous release's values *including the old chart's defaults*, so new defaults are silently skipped. If you do use it, never combine it with a new chart version without first comparing `helm show values` output.
+> **Prefer `-f kooper8-values.yaml` over `--reuse-values`.** `--reuse-values` keeps the previous release's values *including the old chart's defaults*, so new defaults are silently skipped. If you do use it, never combine it with a new chart version without first comparing `helm show values` output.
 
 > **If you pinned `image.digest`, update it with the chart.** Otherwise the new chart runs the old image.
 
 ### 8.2 Changing capabilities
 
-Edit `oper8-values.yaml` and run the same `helm upgrade`. The chart adds or removes RBAC to match. Turning a capability off removes its permissions on that upgrade. The pod restarts, with a gap of a few seconds.
+Edit `kooper8-values.yaml` and run the same `helm upgrade`. The chart adds or removes RBAC to match. Turning a capability off removes its permissions on that upgrade. The pod restarts, with a gap of a few seconds.
 
 Quick one-offs (keep your values file in step afterwards):
 
 ```bash
-helm upgrade oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <version> -n oper8 \
-  -f oper8-values-prod.yaml --set logs.enabled=true
+helm upgrade kooper8 oci://ghcr.io/kooper8/charts/kooper8-agent --version <version> -n kooper8 \
+  -f kooper8-values-prod.yaml --set logs.enabled=true
 ```
 
 ### 8.3 Rotating the command-signing key
 
 The agent accepts any key listed in `commandSigning.publicKeys`, so rotate without downtime:
 
-1. Get the new public key from oper8 (`GET /signing-key?format=pem`, or the console).
+1. Get the new public key from kooper8 (`GET /signing-key?format=pem`, or the console).
 2. **Add** it next to the old one and upgrade:
 
    ```yaml
@@ -781,23 +781,23 @@ The agent accepts any key listed in `commandSigning.publicKeys`, so rotate witho
        -----END PUBLIC KEY-----
    ```
 
-3. Once oper8 signs with the new key, **remove the old one** and upgrade again.
+3. Once kooper8 signs with the new key, **remove the old one** and upgrade again.
 
 The pod restarts automatically when the keys change.
 
-Switching how oper8 signs, for example from a file key to Vault Transit or a KMS, is a rotation too: the public key changes. If oper8 starts signing with the new key before the agent trusts it, the agent rejects every command (`rejected command`, `reason: invalid signature`), and the console shows those commands as `timed out waiting for agent` after 30 seconds. See the row for that message in 10.3.
+Switching how kooper8 signs, for example from a file key to Vault Transit or a KMS, is a rotation too: the public key changes. If kooper8 starts signing with the new key before the agent trusts it, the agent rejects every command (`rejected command`, `reason: invalid signature`), and the console shows those commands as `timed out waiting for agent` after 30 seconds. See the row for that message in 10.3.
 
 ### 8.4 Rotating the backend CA
 
-Same pattern: put the old and new CA certificates together in `backend.caBundle`, upgrade, wait until oper8 has switched its server certificates, then remove the old CA and upgrade again.
+Same pattern: put the old and new CA certificates together in `backend.caBundle`, upgrade, wait until kooper8 has switched its server certificates, then remove the old CA and upgrade again.
 
 ### 8.5 Re-enrolling (new identity)
 
 You need a fresh join token when the agent has no usable certificate:
 
-- The `oper8-credentials` Secret was deleted (for example, the namespace was recreated).
+- The `kooper8-credentials` Secret was deleted (for example, the namespace was recreated).
 - The agent was stopped for longer than its certificate's lifetime (24 hours by default), so it cannot renew. The log says `stored credentials unusable (expired or wrong CA), re-enrolling` and then `no valid stored certificate and no join token`.
-- The cluster was revoked in oper8 and you are restoring it.
+- The cluster was revoked in kooper8 and you are restoring it.
 
 Steps:
 
@@ -805,8 +805,8 @@ Steps:
 2. Supply it and upgrade:
 
    ```bash
-   helm upgrade oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version <version> -n oper8 \
-     -f oper8-values-prod.yaml --set joinToken=op8t_...
+   helm upgrade kooper8 oci://ghcr.io/kooper8/charts/kooper8-agent --version <version> -n kooper8 \
+     -f kooper8-values-prod.yaml --set joinToken=op8t_...
    ```
 
 3. After `agent certificate issued`, remove the token again (step 4.7.2).
@@ -818,8 +818,8 @@ Object names derive from the release name, including the credentials Secret. A n
 ### 8.7 Pausing the agent
 
 ```bash
-kubectl -n oper8 scale deploy/oper8 --replicas=0     # pause
-kubectl -n oper8 scale deploy/oper8 --replicas=1     # resume
+kubectl -n kooper8 scale deploy/kooper8 --replicas=0     # pause
+kubectl -n kooper8 scale deploy/kooper8 --replicas=1     # resume
 ```
 
 The next `helm upgrade` sets replicas back to 1 (or `ha.replicas`). If you pause for longer than the certificate lifetime, re-enroll on resume (8.5).
@@ -827,24 +827,24 @@ The next `helm upgrade` sets replicas back to 1 (or `ha.replicas`). If you pause
 ### 8.8 Uninstalling
 
 ```bash
-helm uninstall oper8 -n oper8
-kubectl -n oper8 delete secret oper8-credentials   # kept by Helm on purpose; delete it to destroy the identity
-kubectl delete namespace oper8                      # if nothing else lives there
+helm uninstall kooper8 -n kooper8
+kubectl -n kooper8 delete secret kooper8-credentials   # kept by Helm on purpose; delete it to destroy the identity
+kubectl delete namespace kooper8                      # if nothing else lives there
 ```
 
-Then **revoke the cluster in the oper8 console**, so its certificate stops being accepted at once instead of at expiry.
+Then **revoke the cluster in the kooper8 console**, so its certificate stops being accepted at once instead of at expiry.
 
-`helm uninstall` removes every ClusterRole and binding the chart created. Debug grants (`oper8-debug-*` Roles and RoleBindings) are cleaned up by the agent when they expire; if you uninstall during an active debug session, check for leftovers:
+`helm uninstall` removes every ClusterRole and binding the chart created. Debug grants (`kooper8-debug-*` Roles and RoleBindings) are cleaned up by the agent when they expire; if you uninstall during an active debug session, check for leftovers:
 
 ```bash
-kubectl get roles,rolebindings -A | grep oper8-debug-
+kubectl get roles,rolebindings -A | grep kooper8-debug-
 ```
 
 ---
 
 ## 9. Alerts: investigations from your monitoring
 
-oper8 can investigate an alert the moment it fires. Your monitoring system posts the alert to a webhook on oper8. oper8 records it, and if the alert matches what you asked for, it starts the same **read-only** AI investigation that a person starts from the console. The investigation's report, with its root cause, evidence and suggested next steps, appears in the console on the alert, and in Slack if you choose.
+kooper8 can investigate an alert the moment it fires. Your monitoring system posts the alert to a webhook on kooper8. kooper8 records it, and if the alert matches what you asked for, it starts the same **read-only** AI investigation that a person starts from the console. The investigation's report, with its root cause, evidence and suggested next steps, appears in the console on the alert, and in Slack if you choose.
 
 Nothing changes in the cluster without a person. An investigation only reads. A suggested action still needs someone to approve and sign it, under the agent's write policy (section 5.3).
 
@@ -853,24 +853,24 @@ The webhook takes the **Alertmanager webhook format** (version 4). Anything that
 ### 9.1 How it works
 
 ```
- your cluster                          your monitoring                 oper8
+ your cluster                          your monitoring                 kooper8
 ┌───────────────┐   scrape/rules   ┌──────────────────┐  HTTPS POST  ┌────────────────────────────┐
 │ workloads     │ ───────────────▶ │ Prometheus       │ ───────────▶ │ /api/alerts/alertmanager/  │
-│ oper8 agent ◀─┼─ outbound only ──┼──────────────────┼──────────────┼─ <source>  (Bearer token)  │
+│ kooper8 agent ◀─┼─ outbound only ──┼──────────────────┼──────────────┼─ <source>  (Bearer token)  │
 └───────────────┘                  │ Alertmanager     │              │  → record → investigate    │
                                    └──────────────────┘              │  → console / Slack         │
                                                                      └────────────────────────────┘
 ```
 
-1. **An alert source** is one webhook on oper8. Each source has its own URL and bearer token, and it settles:
-   - **Cluster**: which cluster its alerts are about. Either fixed (every alert is about one cluster), or read from a label of each alert (`cluster` by default) when one Alertmanager serves several clusters. A fixed cluster must be one of your tenant's clusters, pending or enrolled; oper8 refuses an unknown or revoked ID when you create the source.
+1. **An alert source** is one webhook on kooper8. Each source has its own URL and bearer token, and it settles:
+   - **Cluster**: which cluster its alerts are about. Either fixed (every alert is about one cluster), or read from a label of each alert (`cluster` by default) when one Alertmanager serves several clusters. A fixed cluster must be one of your tenant's clusters, pending or enrolled; kooper8 refuses an unknown or revoked ID when you create the source.
    - **Severities**: which values of the `severity` label start an investigation, for example `critical,warning`. Empty means every alert. Other alerts are still recorded, just not investigated.
    - **Per hour**: a cap on the investigations it starts in an hour (default 10, at most 100; 0 records alerts only). Each investigation spends model tokens.
    - **Slack**: whether finished reports go to your tenant's Slack channel.
    - **Runs as**: the admin who created it. Investigations read logs as that person, and their membership and role are checked each time, so a removed or demoted admin's source stops starting investigations. The audit log names them with `via=alert` and the source.
 2. **Your monitoring posts alerts** to the source's URL with `Authorization: Bearer <token>`.
-3. **oper8 records each firing episode once.** An episode is one alert (its fingerprint) from one `startsAt`. Alertmanager's repeats, retries and its later `resolved` update all land on the same record, so one episode starts at most one investigation. An alert that resolves and fires again has a new `startsAt`, which makes it a new episode.
-4. **The first delivery decides.** oper8 starts an investigation, or records why it did not (9.7).
+3. **kooper8 records each firing episode once.** An episode is one alert (its fingerprint) from one `startsAt`. Alertmanager's repeats, retries and its later `resolved` update all land on the same record, so one episode starts at most one investigation. An alert that resolves and fires again has a new `startsAt`, which makes it a new episode.
+4. **The first delivery decides.** kooper8 starts an investigation, or records why it did not (9.7).
 5. **The investigation focuses** on the object the alert's labels name, when `namespace` is set together with one of `pod`, `deployment`, `statefulset`, `daemonset`, `job_name`, `cronjob` or `persistentvolumeclaim`, or when `node` is set. Those are the labels kube-state-metrics and the standard kubernetes-mixin rules already carry. Without them, the investigator starts from the alert's text and searches the cluster.
 6. **The alert's labels and annotations are quoted to the investigator as data**, not instructions. A rule's `description` cannot direct it.
 
@@ -880,49 +880,49 @@ Alerts are kept for 30 days.
 
 ### 9.2 Create an alert source
 
-You need the **admin** role in oper8.
+You need the **admin** role in kooper8.
 
 1. In the console, open **Alerts**.
 2. Fill in **Name** (lowercase letters, digits, dashes, e.g. `prometheus-prod`), **Cluster**, **Severities**, **Per hour** and **Report to Slack**:
    - One Alertmanager per cluster: pick the cluster (the field suggests your connected clusters).
-   - One Alertmanager for several clusters: leave **Cluster** empty. Every alert must then carry a `cluster` label whose value is the oper8 cluster ID (9.4).
+   - One Alertmanager for several clusters: leave **Cluster** empty. Every alert must then carry a `cluster` label whose value is the kooper8 cluster ID (9.4).
 3. Click **Add source**. The console shows the source's URL and token, and a ready Alertmanager receiver:
 
    ```yaml
    receivers:
-     - name: oper8
+     - name: kooper8
        webhook_configs:
-         - url: https://<your-oper8-console>/api/alerts/alertmanager/as_0123456789abcdef0123
+         - url: https://<your-kooper8-console>/api/alerts/alertmanager/as_0123456789abcdef0123
            send_resolved: true
            http_config:
              authorization:
                credentials: op8a_...
    ```
 
-   **The token is shown once.** oper8 stores only its hash. Keep it in your secret manager. If you lose it, delete the source and create a new one.
+   **The token is shown once.** kooper8 stores only its hash. Keep it in your secret manager. If you lose it, delete the source and create a new one.
 
 Or with the API (an admin's API token):
 
 ```bash
-curl -sS -X POST https://<your-oper8-console>/api/alert-sources \
-  -H "Authorization: Bearer $OPER8_API_TOKEN" -H 'Content-Type: application/json' \
+curl -sS -X POST https://<your-kooper8-console>/api/alert-sources \
+  -H "Authorization: Bearer $KOOPER8_API_TOKEN" -H 'Content-Type: application/json' \
   -d '{"name":"prometheus-prod","cluster":"prod-eu-1","severities":["critical","warning"],"maxPerHour":10,"slack":true}'
 # The response carries "token" (once) and "path".
 ```
 
 To retire or rotate a token, create a new source, switch your monitoring to it, then delete the old one. Its webhook stops answering at once.
 
-**Network:** your monitoring system calls oper8 over HTTPS (port 443) on the console's host. That is outbound from your side. Nothing calls into your cluster.
+**Network:** your monitoring system calls kooper8 over HTTPS (port 443) on the console's host. That is outbound from your side. Nothing calls into your cluster.
 
 ### 9.3 Prometheus Alertmanager
 
-Add a receiver, and a route that sends it the alerts you want investigated. Keep your existing receivers: with `continue: true` oper8 gets a copy and your pager still gets the alert.
+Add a receiver, and a route that sends it the alerts you want investigated. Keep your existing receivers: with `continue: true` kooper8 gets a copy and your pager still gets the alert.
 
 ```yaml
 route:
   receiver: default            # your existing receiver
   routes:
-    - receiver: oper8
+    - receiver: kooper8
       matchers:
         - severity=~"critical|warning"
       continue: true           # keep routing to your other receivers too
@@ -930,15 +930,15 @@ route:
 receivers:
   - name: default
     # ... unchanged ...
-  - name: oper8
+  - name: kooper8
     webhook_configs:
-      - url: https://<your-oper8-console>/api/alerts/alertmanager/<source-id>
+      - url: https://<your-kooper8-console>/api/alerts/alertmanager/<source-id>
         send_resolved: true
-        max_alerts: 200        # oper8 reads at most 200 alerts per request
+        max_alerts: 200        # kooper8 reads at most 200 alerts per request
         http_config:
           authorization:
             type: Bearer
-            credentials_file: /etc/alertmanager/secrets/oper8-alerts/token
+            credentials_file: /etc/alertmanager/secrets/kooper8-alerts/token
 ```
 
 Notes:
@@ -953,7 +953,7 @@ Notes:
 Store the token in a Secret in the monitoring namespace:
 
 ```bash
-kubectl -n monitoring create secret generic oper8-alerts --from-literal=token='op8a_...'
+kubectl -n monitoring create secret generic kooper8-alerts --from-literal=token='op8a_...'
 ```
 
 Then, in the chart's values, mount the Secret into Alertmanager and add the receiver. The operator mounts each Secret in `alertmanagerSpec.secrets` at `/etc/alertmanager/secrets/<name>/`:
@@ -962,30 +962,30 @@ Then, in the chart's values, mount the Secret into Alertmanager and add the rece
 alertmanager:
   alertmanagerSpec:
     secrets:
-      - oper8-alerts
+      - kooper8-alerts
   config:
     route:
       receiver: "null"           # keep the chart's existing default and routes
       routes:
-        - receiver: oper8
+        - receiver: kooper8
           matchers:
             - severity=~"critical|warning"
           continue: true
         # ... the chart's other routes ...
     receivers:
       - name: "null"
-      - name: oper8
+      - name: kooper8
         webhook_configs:
-          - url: https://<your-oper8-console>/api/alerts/alertmanager/<source-id>
+          - url: https://<your-kooper8-console>/api/alerts/alertmanager/<source-id>
             send_resolved: true
             max_alerts: 200
             http_config:
               authorization:
                 type: Bearer
-                credentials_file: /etc/alertmanager/secrets/oper8-alerts/token
+                credentials_file: /etc/alertmanager/secrets/kooper8-alerts/token
 
 # Only if one Alertmanager serves several clusters (a source with no fixed
-# cluster): label every alert with the oper8 cluster ID.
+# cluster): label every alert with the kooper8 cluster ID.
 prometheus:
   prometheusSpec:
     externalLabels:
@@ -994,7 +994,7 @@ prometheus:
 
 ```bash
 helm upgrade kube-prometheus-stack prometheus-community/kube-prometheus-stack \
-  -n monitoring --reuse-values -f oper8-alerts-values-prod.yaml
+  -n monitoring --reuse-values -f kooper8-alerts-values-prod.yaml
 ```
 
 `alertmanager.config` replaces the chart's whole default config. Copy your current routes and receivers into it, not only the lines above.
@@ -1005,26 +1005,26 @@ helm upgrade kube-prometheus-stack prometheus-community/kube-prometheus-stack \
 apiVersion: monitoring.coreos.com/v1alpha1
 kind: AlertmanagerConfig
 metadata:
-  name: oper8
+  name: kooper8
   namespace: shop                # alerts from this namespace only (see above)
 spec:
   route:
-    receiver: oper8
+    receiver: kooper8
     matchers:
       - name: severity
         matchType: =~
         value: critical|warning
   receivers:
-    - name: oper8
+    - name: kooper8
       webhookConfigs:
-        - url: https://<your-oper8-console>/api/alerts/alertmanager/<source-id>
+        - url: https://<your-kooper8-console>/api/alerts/alertmanager/<source-id>
           sendResolved: true
           maxAlerts: 200
           httpConfig:
             authorization:
               type: Bearer
               credentials:
-                name: oper8-alerts   # a Secret in the same namespace
+                name: kooper8-alerts   # a Secret in the same namespace
                 key: token
 ```
 
@@ -1038,7 +1038,7 @@ spec:
 4. Keep **Disable resolved message** off.
 5. **Test**, then **Save**. Route alerts to it in **Notification policies**, as a nested policy matching `severity =~ critical|warning` with **Continue matching** on.
 
-Give your Grafana rules a `severity` label, since Grafana does not add one, and the labels in 9.1 step 5 (`namespace`, `pod`, …) where the query has them. When one Grafana serves several clusters, add a `cluster` label whose value is the oper8 cluster ID.
+Give your Grafana rules a `severity` label, since Grafana does not add one, and the labels in 9.1 step 5 (`namespace`, `pod`, …) where the query has them. When one Grafana serves several clusters, add a `cluster` label whose value is the kooper8 cluster ID.
 
 **Grafana Mimir, Cortex, Loki ruler:** their Alertmanager takes the same configuration as 9.3. Upload it per tenant (`mimirtool alertmanager load`, or your usual method).
 
@@ -1050,9 +1050,9 @@ Datadog, New Relic, CloudWatch, Zabbix, Nagios and the like do not send the Aler
 
 - **Their custom webhook payload**, if it lets you write the JSON body and set headers, to produce the format below.
 - **A small relay** (a serverless function, or your alert router) that turns their payload into this one.
-- **An Alertmanager in between:** many tools can post to Alertmanager's `/api/v2/alerts` API, and Alertmanager then sends oper8 the webhook.
+- **An Alertmanager in between:** many tools can post to Alertmanager's `/api/v2/alerts` API, and Alertmanager then sends kooper8 the webhook.
 
-What oper8 accepts:
+What kooper8 accepts:
 
 ```http
 POST /api/alerts/alertmanager/<source-id>
@@ -1096,30 +1096,30 @@ Content-Type: application/json
 | `annotations` | At most 64. `summary` and `description` help the investigator and show in the console |
 | Sizes | Keys at most 128 bytes, values at most 1 KiB, valid UTF-8. At most 200 alerts per request and 1 MiB per body |
 
-Top-level fields other than `alerts` are optional; oper8 ignores the rest of Alertmanager's envelope. An alert that breaks a rule is counted as `rejected` and skipped; the others in the request are still taken.
+Top-level fields other than `alerts` are optional; kooper8 ignores the rest of Alertmanager's envelope. An alert that breaks a rule is counted as `rejected` and skipped; the others in the request are still taken.
 
 ### 9.7 Test the connection
 
 Send a test alert with a severity your source does not investigate. It is recorded but starts no investigation, so it costs nothing:
 
 ```bash
-URL=https://<your-oper8-console>/api/alerts/alertmanager/<source-id>
+URL=https://<your-kooper8-console>/api/alerts/alertmanager/<source-id>
 TOKEN=op8a_...
 curl -sS -X POST "$URL" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
   "version":"4","status":"firing","alerts":[{"status":"firing",
-  "labels":{"alertname":"Oper8WebhookTest","severity":"test","cluster":"prod-eu-1"},
-  "annotations":{"summary":"oper8 webhook test"},
-  "startsAt":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","fingerprint":"oper8test1"}]}'
+  "labels":{"alertname":"Kooper8WebhookTest","severity":"test","cluster":"prod-eu-1"},
+  "annotations":{"summary":"kooper8 webhook test"},
+  "startsAt":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","fingerprint":"kooper8test1"}]}'
 # {"investigations":0,"received":1,"rejected":0}
 ```
 
 The alert appears under **Alerts** in the console, with why it was not investigated.
 
-To test through Alertmanager and your real routing, let the oper8 route match the test severity for a moment (`severity=~"critical|warning|test"`), then fire one with `amtool`. It reaches oper8 after the route's `group_wait`:
+To test through Alertmanager and your real routing, let the kooper8 route match the test severity for a moment (`severity=~"critical|warning|test"`), then fire one with `amtool`. It reaches kooper8 after the route's `group_wait`:
 
 ```bash
 amtool --alertmanager.url=http://<alertmanager>:9093 alert add \
-  alertname=Oper8WebhookTest severity=test cluster=prod-eu-1
+  alertname=Kooper8WebhookTest severity=test cluster=prod-eu-1
 ```
 
 What the webhook answers:
@@ -1130,7 +1130,7 @@ What the webhook answers:
 | `400 not an Alertmanager webhook payload` | The body is not that JSON | Fix the payload |
 | `401 unknown alert source or wrong token` | The source ID or the token is wrong, or the source was deleted. Both get the same answer | Copy the URL and token again, or create a new source |
 | `413 payload too large` | Over 1 MiB | Lower `max_alerts`, or group alerts more finely |
-| `503 alert store unavailable` | oper8 could not store the alert | Alertmanager retries by itself |
+| `503 alert store unavailable` | kooper8 could not store the alert | Alertmanager retries by itself |
 
 ### 9.8 Alert received, but no investigation
 
@@ -1140,10 +1140,10 @@ The console shows the reason on each alert, under **Alerts**.
 |---|---|---|
 | `severity "..." does not start investigations for this source` | The alert's `severity` label is not in the source's **Severities** | Expected for that alert; or create a source with the severities you want (sources cannot be edited) |
 | `no cluster: the alert has no "cluster" label` | The source has no fixed cluster, and the alert lacks the label | Add `externalLabels: {cluster: <cluster ID>}` to Prometheus (9.4), or a `cluster` label to the rule, or use a source with a fixed cluster |
-| `cluster not connected` | The cluster ID, fixed or from the label, is not a connected cluster of your tenant: a typo, a label value that is not the oper8 cluster ID, or the agent is down | Compare it with the ID in **Clusters** (it is the agent's `clusterId`). If the agent is down, see 10.2 |
+| `cluster not connected` | The cluster ID, fixed or from the label, is not a connected cluster of your tenant: a typo, a label value that is not the kooper8 cluster ID, or the agent is down | Compare it with the ID in **Clusters** (it is the agent's `clusterId`). If the agent is down, see 10.2 |
 | `over this source's cap of N investigations an hour` | The hourly cap was reached, usually an alert storm | Expected. Raise **Per hour** on a new source if needed, or route fewer alerts |
 | `this source starts no investigations (maxPerHour is 0)` | The source was created to record only | Create one with a cap above 0 |
-| `the investigator is not enabled on this control plane` | No model is configured for oper8 | Contact oper8 support |
+| `the investigator is not enabled on this control plane` | No model is configured for kooper8 | Contact kooper8 support |
 | `acting as <name>: ...` | The admin the source runs as was removed or lost the admin role | Have a current admin create a new source |
 | `it arrived resolved` | The first delivery was already `resolved` | Expected |
 
@@ -1177,7 +1177,7 @@ An alert that fires again within the same episode never starts a second investig
 
 ### 10.2 The pod starts but is not connected
 
-Read the logs first: `kubectl -n oper8 logs deploy/oper8`.
+Read the logs first: `kubectl -n kooper8 logs deploy/kooper8`.
 
 | Symptom / log | Likely cause | Fix |
 |---|---|---|
@@ -1185,13 +1185,13 @@ Read the logs first: `kubectl -n oper8 logs deploy/oper8`.
 | `no valid stored certificate and no join token` | First start without a token, or the identity was lost | Supply a join token (8.5) |
 | Enrollment fails: token invalid, expired or already used | The token expired (1 hour by default) or was already used | Create a new token in the console |
 | Enrollment fails: cluster ID mismatch | `clusterId` differs from the ID the token was created for | Use the same ID, or a token for this ID |
-| TLS `certificate signed by unknown authority` / handshake failure | Wrong `backend.caBundle`, or a TLS-inspecting proxy | Use the CA from the install command; exempt the oper8 hosts from TLS inspection |
+| TLS `certificate signed by unknown authority` / handshake failure | Wrong `backend.caBundle`, or a TLS-inspecting proxy | Use the CA from the install command; exempt the kooper8 hosts from TLS inspection |
 | Timeouts or `dial tcp ... i/o timeout` | Egress blocked by NetworkPolicy, firewall or missing proxy | Check egress ports (`networkPolicy.egressPorts`), firewall rules and `proxy.*`. Test from a debug pod in the same namespace |
 | `backend connection lost, retrying`, repeating | Network instability or a revoked cluster | The agent reconnects with jitter and resends a snapshot. If it never recovers, check the cluster's status in the console |
 | `certificate renewal failed` | Enrollment endpoint unreachable, or the cluster was revoked | Restore egress to `backend.enrollUrl`. The agent retries until expiry; after that, re-enroll |
-| `could not persist agent credentials` | The `oper8-credentials` Secret was deleted, or its Role was changed | Run `helm upgrade` to recreate the Secret and Role |
+| `could not persist agent credentials` | The `kooper8-credentials` Secret was deleted, or its Role was changed | Run `helm upgrade` to recreate the Secret and Role |
 | `ImagePullBackOff` | Registry unreachable or private | See 5.7 and recipe 6.7 |
-| Pod stays `Pending` | `nodeSelector`, tolerations or resources cannot be satisfied | `kubectl -n oper8 describe pod` |
+| Pod stays `Pending` | `nodeSelector`, tolerations or resources cannot be satisfied | `kubectl -n kooper8 describe pod` |
 | `OOMKilled` | A large cluster | Raise `resources.limits.memory`, or exclude kinds you do not need (`collect.exclude`) |
 
 ### 10.3 Connected, but something is missing or refused
@@ -1203,9 +1203,9 @@ Read the logs first: `kubectl -n oper8 logs deploy/oper8`.
 | Console says writes are not allowed | `write.mode=none` | Choose a write mode (6.3 / 6.5) |
 | `rejected command` in the logs | The command failed local policy: wrong namespace, replica cap exceeded, action not enabled, an unknown signing key, or the command expired | The log line gives the reason. Check `write.namespaces`, `write.maxReplicas`, `write.apply` and `commandSigning.publicKeys`. Check that node clocks are NTP-synced (commands are valid for 60 seconds) |
 | Impersonated action is `forbidden` ... `cannot impersonate` | The person's email or one of their groups is not in `write.impersonate.*` | Add the missing user or group (see the note in 5.3) |
-| Impersonated action is `forbidden` for user `oper8:...` | The person's email is not marked verified by your identity provider, so oper8 does not use it as their Kubernetes name | Have the email verified in the identity provider. Do not bind RBAC to `oper8:` names |
+| Impersonated action is `forbidden` for user `kooper8:...` | The person's email is not marked verified by your identity provider, so kooper8 does not use it as their Kubernetes name | Have the email verified in the identity provider. Do not bind RBAC to `kooper8:` names |
 | Impersonated action is `forbidden` ... `cannot patch` (etc.) | Impersonation worked; the person lacks RBAC for that action | Grant the person or group the RBAC, as you would for `kubectl` |
-| Console says `timed out waiting for agent` for every command, such as Vulnerabilities **not scanned**: `the agent refused: timed out waiting for agent`. The agent log shows `rejected command` with `reason: invalid signature` | oper8 signs commands with a key the agent does not trust, usually after oper8 switched signing key or signer (8.3). The agent does not return the command ID when a signature fails, so oper8 waits out its 30-second limit and does not see the real reason | Compare keys: `kubectl -n oper8 get secret oper8-trust -o jsonpath='{.data.command-pub\.pem}' \| base64 -d` against the console's **Signing key** page. If they differ, download it there (**Download public key**) and upgrade with `--set-file commandSigning.publicKeys=command-pub.pem` (keep the old key alongside during a rotation). The pod restarts by itself. On the Vulnerabilities page, click **Ask the agents again**: oper8 reuses an answer for five minutes, including this error |
+| Console says `timed out waiting for agent` for every command, such as Vulnerabilities **not scanned**: `the agent refused: timed out waiting for agent`. The agent log shows `rejected command` with `reason: invalid signature` | kooper8 signs commands with a key the agent does not trust, usually after kooper8 switched signing key or signer (8.3). The agent does not return the command ID when a signature fails, so kooper8 waits out its 30-second limit and does not see the real reason | Compare keys: `kubectl -n kooper8 get secret kooper8-trust -o jsonpath='{.data.command-pub\.pem}' \| base64 -d` against the console's **Signing key** page. If they differ, download it there (**Download public key**) and upgrade with `--set-file commandSigning.publicKeys=command-pub.pem` (keep the old key alongside during a rotation). The pod restarts by itself. On the Vulnerabilities page, click **Ask the agents again**: kooper8 reuses an answer for five minutes, including this error |
 | Vulnerabilities page says **not scanned** (`no_scanner`) | Trivy Operator is not installed | Install it (6.10) |
 | Vulnerabilities page says **not scanned** (`forbidden`) | `collect.vulnerabilityReports` is off | Turn it on (6.10, step 2) |
 | Images stay "being scanned", then "nothing is scanning" | Scan jobs failed: timeout, OOMKilled, evicted, image pull, or DB download. Most often Java images | `kubectl -n trivy-system describe job <scan-vulnerabilityreport-…>`; raise `operator.scanJobTimeout`, `trivy.timeout` and `trivy.resources` (6.10, Java notes) |
@@ -1215,24 +1215,24 @@ Read the logs first: `kubectl -n oper8 logs deploy/oper8`.
 | Log reads refused under `impersonate` | The person lacks `get` on `pods/log` | Grant it, or scope `logs.namespaces` to where they have it |
 | Debug session does not start | `write.mode` is not `direct`, the namespace is out of scope, or the image is not in `write.debug.images` | Check `write.debug.*` |
 
-### 10.4 Information to send to oper8 support
+### 10.4 Information to send to kooper8 support
 
 ```bash
-helm -n oper8 get values oper8 | grep -v -E 'joinToken|BEGIN|END|^ +[A-Za-z0-9+/=]{40,}$'
-helm -n oper8 list
+helm -n kooper8 get values kooper8 | grep -v -E 'joinToken|BEGIN|END|^ +[A-Za-z0-9+/=]{40,}$'
+helm -n kooper8 list
 kubectl version
-kubectl -n oper8 get pods -o wide
-kubectl -n oper8 describe pod -l app.kubernetes.io/name=oper8-agent
-kubectl -n oper8 logs deploy/oper8 --tail=300
+kubectl -n kooper8 get pods -o wide
+kubectl -n kooper8 describe pod -l app.kubernetes.io/name=kooper8-agent
+kubectl -n kooper8 logs deploy/kooper8 --tail=300
 ```
 
-Never send the contents of the `oper8-credentials` Secret or an unused join token.
+Never send the contents of the `kooper8-credentials` Secret or an unused join token.
 
 ---
 
 ## 11. Appendix: objects the chart creates
 
-`<rel>` is the release name (`oper8` by default) and `<ns>` the release namespace.
+`<rel>` is the release name (`kooper8` by default) and `<ns>` the release namespace.
 
 | Kind | Name | Created when | Notes |
 |---|---|---|---|
@@ -1249,11 +1249,11 @@ Never send the contents of the `oper8-credentials` Secret or an unused join toke
 | ClusterRole + binding(s) | `<rel>-apply` | `write.mode=direct` and `write.apply` | Same scoping |
 | ClusterRole + binding(s) | `<rel>-debug` | `write.mode=direct` and `write.debug.enabled` | RoleBindings per `write.debug.namespaces` (or `write.namespaces`) |
 | ClusterRole + ClusterRoleBinding | `<rel>-impersonate` | `write.mode=impersonate` | |
-| Role + RoleBinding | `oper8-debug-*` | Created **by the agent** during a debug session | Deleted when the session expires |
+| Role + RoleBinding | `kooper8-debug-*` | Created **by the agent** during a debug session | Deleted when the session expires |
 
-Every chart object carries `app.kubernetes.io/name: oper8-agent` and `app.kubernetes.io/instance: <rel>`, so you can list them with:
+Every chart object carries `app.kubernetes.io/name: kooper8-agent` and `app.kubernetes.io/instance: <rel>`, so you can list them with:
 
 ```bash
-kubectl get all,secrets,networkpolicies,roles,rolebindings -n oper8 -l app.kubernetes.io/instance=oper8
-kubectl get clusterroles,clusterrolebindings -l app.kubernetes.io/instance=oper8
+kubectl get all,secrets,networkpolicies,roles,rolebindings -n kooper8 -l app.kubernetes.io/instance=kooper8
+kubectl get clusterroles,clusterrolebindings -l app.kubernetes.io/instance=kooper8
 ```

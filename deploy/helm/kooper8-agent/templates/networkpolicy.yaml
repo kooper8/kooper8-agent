@@ -8,10 +8,10 @@ kind: NetworkPolicy
 metadata:
   name: {{ .Release.Name }}
   namespace: {{ .Release.Namespace }}
-  labels: {{- include "oper8-agent.labels" . | nindent 4 }}
+  labels: {{- include "kooper8-agent.labels" . | nindent 4 }}
 spec:
   podSelector:
-    matchLabels: {{- include "oper8-agent.selector" . | nindent 6 }}
+    matchLabels: {{- include "kooper8-agent.selector" . | nindent 6 }}
   policyTypes: ["Ingress", "Egress"]
   {{- if .Values.metrics.enabled }}
   ingress:

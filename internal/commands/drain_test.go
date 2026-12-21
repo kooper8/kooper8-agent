@@ -17,7 +17,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/protocol"
 )
 
 func drainPod(name, ns, node, ownerKind string, lbls map[string]string, mod func(*corev1.Pod)) *corev1.Pod {

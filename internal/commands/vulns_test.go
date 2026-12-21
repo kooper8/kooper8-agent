@@ -14,7 +14,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/protocol"
 )
 
 const reportPage1 = `{"metadata":{"continue":"p2"},"items":[{"metadata":{"namespace":"shop","labels":{

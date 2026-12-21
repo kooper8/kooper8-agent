@@ -16,10 +16,10 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/oper8-live/oper8-agent/internal/metrics"
+	"github.com/kooper8/kooper8-agent/internal/metrics"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
-	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
+	"github.com/kooper8/kooper8-protocol/protocol"
+	pb "github.com/kooper8/kooper8-protocol/protocol/kubeagentv2"
 )
 
 const (

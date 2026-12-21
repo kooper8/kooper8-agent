@@ -11,14 +11,14 @@ import (
 // If the two drift, the agent either lacks RBAC for a kind it collects (and
 // skips it) or the chart grants access to something it never collects.
 func TestHelmChartMatchesBuiltinProfiles(t *testing.T) {
-	b, err := os.ReadFile("../../deploy/helm/oper8-agent/templates/_helpers.tpl")
+	b, err := os.ReadFile("../../deploy/helm/kooper8-agent/templates/_helpers.tpl")
 	if err != nil {
 		t.Fatal(err)
 	}
 	src := string(b)
-	start := strings.Index(src, `{{- define "oper8-agent.builtinKinds" -}}`)
+	start := strings.Index(src, `{{- define "kooper8-agent.builtinKinds" -}}`)
 	if start < 0 {
-		t.Fatal("oper8-agent.builtinKinds not found in the chart")
+		t.Fatal("kooper8-agent.builtinKinds not found in the chart")
 	}
 	body := src[start:]
 	body = body[strings.Index(body, "\n")+1 : strings.Index(body, "{{- end -}}")]

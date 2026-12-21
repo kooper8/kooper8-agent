@@ -7,9 +7,9 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: {{ .Release.Name }}-read
-  labels: {{- include "oper8-agent.labels" . | nindent 4 }}
+  labels: {{- include "kooper8-agent.labels" . | nindent 4 }}
 rules:
-  {{- range $kind, $gr := include "oper8-agent.builtinKinds" . | fromYaml }}
+  {{- range $kind, $gr := include "kooper8-agent.builtinKinds" . | fromYaml }}
   {{- if not (has $kind $.Values.collect.exclude) }}
   - apiGroups: [{{ index $gr 0 | quote }}]
     resources: [{{ index $gr 1 | quote }}]
@@ -61,7 +61,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: {{ .Release.Name }}-read
-  labels: {{- include "oper8-agent.labels" . | nindent 4 }}
+  labels: {{- include "kooper8-agent.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole

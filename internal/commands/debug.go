@@ -17,7 +17,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/protocol"
 )
 
 const nobodyUID = 65534
@@ -81,7 +81,7 @@ func debugPod(ctx context.Context, c kubernetes.Interface, p *protocol.CommandPa
 
 	meta := metav1.ObjectMeta{
 		Name: name, Namespace: p.Namespace,
-		Labels: map[string]string{"app.kubernetes.io/managed-by": "oper8", protocol.DebugSessionLabel: session},
+		Labels: map[string]string{"app.kubernetes.io/managed-by": "kooper8", protocol.DebugSessionLabel: session},
 		Annotations: map[string]string{
 			protocol.DebugExpiresAnnot: expires.Format(time.RFC3339), protocol.DebugUserAnnot: user,
 			protocol.DebugPodAnnot: p.Name, protocol.DebugContainerAnnot: name, protocol.DebugPlanAnnot: p.Plan,
@@ -271,7 +271,7 @@ func ReapDebugGrants(ctx context.Context, c kubernetes.Interface, namespaces []s
 }
 
 func reapOnce(ctx context.Context, c kubernetes.Interface, ns string, log *slog.Logger) {
-	sel := metav1.ListOptions{LabelSelector: "app.kubernetes.io/managed-by=oper8," + protocol.DebugSessionLabel}
+	sel := metav1.ListOptions{LabelSelector: "app.kubernetes.io/managed-by=kooper8," + protocol.DebugSessionLabel}
 	roles, err := c.RbacV1().Roles(ns).List(ctx, sel)
 	if err != nil {
 		log.Warn("listing debug grants", "namespace", ns, "err", err)

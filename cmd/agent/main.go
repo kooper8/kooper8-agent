@@ -20,16 +20,16 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	metricsclient "k8s.io/metrics/pkg/client/clientset/versioned"
 
-	"github.com/oper8-live/oper8-agent/internal/collector"
-	"github.com/oper8-live/oper8-agent/internal/commands"
-	"github.com/oper8-live/oper8-agent/internal/config"
-	"github.com/oper8-live/oper8-agent/internal/enroll"
-	"github.com/oper8-live/oper8-agent/internal/ha"
-	agentmetrics "github.com/oper8-live/oper8-agent/internal/metrics"
-	"github.com/oper8-live/oper8-agent/internal/transport"
-	"github.com/oper8-live/oper8-protocol/protocol"
-	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
-	"github.com/oper8-live/oper8-protocol/redact"
+	"github.com/kooper8/kooper8-agent/internal/collector"
+	"github.com/kooper8/kooper8-agent/internal/commands"
+	"github.com/kooper8/kooper8-agent/internal/config"
+	"github.com/kooper8/kooper8-agent/internal/enroll"
+	"github.com/kooper8/kooper8-agent/internal/ha"
+	agentmetrics "github.com/kooper8/kooper8-agent/internal/metrics"
+	"github.com/kooper8/kooper8-agent/internal/transport"
+	"github.com/kooper8/kooper8-protocol/protocol"
+	pb "github.com/kooper8/kooper8-protocol/protocol/kubeagentv2"
+	"github.com/kooper8/kooper8-protocol/redact"
 )
 
 func main() {
@@ -54,7 +54,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	restCfg.UserAgent = "oper8/" + cfg.AgentVersion
+	restCfg.UserAgent = "kooper8/" + cfg.AgentVersion
 	restCfg.QPS, restCfg.Burst = 20, 40
 
 	kube, err := kubernetes.NewForConfig(restCfg)

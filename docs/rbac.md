@@ -1,6 +1,6 @@
 # What the agent may do in your cluster (RBAC)
 
-The agent's ServiceAccount (`oper8` in namespace `oper8`) holds exactly the
+The agent's ServiceAccount (`kooper8` in namespace `kooper8`) holds exactly the
 roles below. Each optional tier adds roles only when its chart value is on.
 The YAML further down is generated from the chart by `scripts/rbac-doc.py`,
 and CI fails if this file and the chart disagree. Run
@@ -23,7 +23,7 @@ and CI fails if this file and the chart disagree. Run
 
 | Tier | Turn on with | Verbs, and why |
 |---|---|---|
-| **Read** (always) | installed | `get`, `list`, `watch` on each collected kind (workloads, pods, nodes, services, ingresses, storage, autoscalers, PDBs, network policies, namespaces, events), to stream their summaries. `get`, `list` on `metrics.k8s.io`, for usage. A kind in `collect.exclude` gets no rule. Role `oper8-credentials`: `get`, `update` on one Secret by name, the agent's own certificate (the chart creates it, since `create` cannot be limited by name) |
+| **Read** (always) | installed | `get`, `list`, `watch` on each collected kind (workloads, pods, nodes, services, ingresses, storage, autoscalers, PDBs, network policies, namespaces, events), to stream their summaries. `get`, `list` on `metrics.k8s.io`, for usage. A kind in `collect.exclude` gets no rule. Role `kooper8-credentials`: `get`, `update` on one Secret by name, the agent's own certificate (the chart creates it, since `create` cannot be limited by name) |
 | **Logs** | `logs.enabled` (without impersonation) | `get` on `pods/log`, for one container's lines at a time when a person asks. Under `write.mode: impersonate`, nothing: the person's own RBAC applies |
 | **Direct writes** | `write.mode: direct` | `get`, `patch` on deployments, statefulsets and cronjobs (scale, restart, roll back, suspend; `get` reads the before state). `list` replicasets (the revision a rollback returns to). `get`, `delete` pods (delete a pod). `get`, `patch` nodes (cordon, uncordon). `list` pods, `create` `pods/eviction` and `list` PDBs (drain, honouring disruption budgets) |
 | **apply_manifest** | `write.apply` with direct writes | `get`, `create`, `patch`, `delete` on Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, Services, ConfigMaps, HPAs and PDBs: server-side apply of one reviewed object, and `delete` to undo a create. The agent refuses pod specs that reach the node |
@@ -35,7 +35,7 @@ and CI fails if this file and the chart disagree. Run
 | **RBAC collection** | `collect.rbac` | `list`, `watch` on Roles, ClusterRoles and bindings, for the who-can and escalation analysis |
 | **API server metrics** | `collect.apiServerMetrics` | `get` on the `/metrics` non-resource URL, for deprecated-API usage |
 | **Vulnerability reports** | `collect.vulnerabilityReports` | `list` on Trivy Operator's VulnerabilityReports |
-| **High availability** | `ha.enabled` | `get`, `update` on one Lease and one ConfigMap in `oper8`, each by name: the leader election and the command journal. The chart creates both, since `create` cannot be limited by name |
+| **High availability** | `ha.enabled` | `get`, `update` on one Lease and one ConfigMap in `kooper8`, each by name: the leader election and the command journal. The chart creates both, since `create` cannot be limited by name |
 | **Prometheus metrics** | `metrics.enabled` | Nothing: it serves `/metrics` on its own port |
 
 `write.namespaces`, `logs.namespaces` and `write.debug.namespaces` turn the
@@ -58,7 +58,7 @@ grant the agent nothing.)
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-read
+  name: kooper8-read
 rules:
   - apiGroups: ["batch"]
     resources: ["cronjobs"]
@@ -121,15 +121,15 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: oper8-read
+  name: kooper8-read
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oper8-read
+  name: kooper8-read
 subjects:
   - kind: ServiceAccount
-    name: oper8
-    namespace: oper8
+    name: kooper8
+    namespace: kooper8
 ---
 # The agent may read and update exactly one Secret: its own credentials.
 # resourceNames cannot restrict "create", so the chart creates the Secret
@@ -137,27 +137,27 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: oper8-credentials
-  namespace: oper8
+  name: kooper8-credentials
+  namespace: kooper8
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["oper8-credentials"]
+    resourceNames: ["kooper8-credentials"]
     verbs: ["get", "update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: oper8-credentials
-  namespace: oper8
+  name: kooper8-credentials
+  namespace: kooper8
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: oper8-credentials
+  name: kooper8-credentials
 subjects:
   - kind: ServiceAccount
-    name: oper8
-    namespace: oper8
+    name: kooper8
+    namespace: kooper8
 ```
 
 ### Log reads, without impersonation
@@ -174,7 +174,7 @@ Adds, or changes (shown whole):
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-logs
+  name: kooper8-logs
 rules:
   - apiGroups: [""]
     resources: ["pods/log"]
@@ -183,15 +183,15 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: oper8-logs
+  name: kooper8-logs
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oper8-logs
+  name: kooper8-logs
 subjects:
   - kind: ServiceAccount
-    name: oper8
-    namespace: oper8
+    name: kooper8
+    namespace: kooper8
 ```
 
 ### Writes as the agent (write.mode=direct)
@@ -208,7 +208,7 @@ Adds, or changes (shown whole):
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-write
+  name: kooper8-write
 rules:
   - apiGroups: ["apps"]
     resources: ["deployments"]
@@ -241,15 +241,15 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: oper8-write
+  name: kooper8-write
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oper8-write
+  name: kooper8-write
 subjects:
   - kind: ServiceAccount
-    name: oper8
-    namespace: oper8
+    name: kooper8
+    namespace: kooper8
 ```
 
 ### Writes as the agent, with apply_manifest
@@ -267,7 +267,7 @@ Adds, or changes (shown whole):
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-apply
+  name: kooper8-apply
 rules:
   - apiGroups: ["apps"]
     resources: ["deployments", "statefulsets", "daemonsets"]
@@ -292,7 +292,7 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-write
+  name: kooper8-write
 rules:
   - apiGroups: ["apps"]
     resources: ["deployments"]
@@ -325,28 +325,28 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: oper8-apply
+  name: kooper8-apply
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oper8-apply
+  name: kooper8-apply
 subjects:
   - kind: ServiceAccount
-    name: oper8
-    namespace: oper8
+    name: kooper8
+    namespace: kooper8
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: oper8-write
+  name: kooper8-write
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oper8-write
+  name: kooper8-write
 subjects:
   - kind: ServiceAccount
-    name: oper8
-    namespace: oper8
+    name: kooper8
+    namespace: kooper8
 ```
 
 ### Debug sessions
@@ -362,11 +362,11 @@ Adds, or changes (shown whole):
 # permissions it holds itself, hence pods/attach here; the agent never
 # attaches. Roles and RoleBindings are any in these namespaces: RBAC
 # cannot narrow create to a name, so the agent's code limits itself to
-# its oper8-debug-* grants.
+# its kooper8-debug-* grants.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-debug
+  name: kooper8-debug
 rules:
   - apiGroups: [""]
     resources: ["pods"]
@@ -388,7 +388,7 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-write
+  name: kooper8-write
 rules:
   - apiGroups: ["apps"]
     resources: ["deployments"]
@@ -421,33 +421,33 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: oper8-debug
+  name: kooper8-debug
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oper8-debug
+  name: kooper8-debug
 subjects:
   - kind: ServiceAccount
-    name: oper8
-    namespace: oper8
+    name: kooper8
+    namespace: kooper8
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: oper8-write
+  name: kooper8-write
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oper8-write
+  name: kooper8-write
 subjects:
   - kind: ServiceAccount
-    name: oper8
-    namespace: oper8
+    name: kooper8
+    namespace: kooper8
 ```
 
 ### Writes as the person (write.mode=impersonate)
 
-Values: `write.mode=impersonate`, `write.impersonate.groups={oper8:operators}`
+Values: `write.mode=impersonate`, `write.impersonate.groups={kooper8:operators}`
 
 Adds, or changes (shown whole):
 
@@ -459,30 +459,30 @@ Adds, or changes (shown whole):
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-impersonate
+  name: kooper8-impersonate
 rules:
   - apiGroups: [""]
     resources: ["groups"]
     verbs: ["impersonate"]
-    resourceNames: ["oper8:operators"]
+    resourceNames: ["kooper8:operators"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: oper8-impersonate
+  name: kooper8-impersonate
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oper8-impersonate
+  name: kooper8-impersonate
 subjects:
   - kind: ServiceAccount
-    name: oper8
-    namespace: oper8
+    name: kooper8
+    namespace: kooper8
 ```
 
 ### Helm installs
 
-Values: `write.mode=impersonate`, `write.impersonate.groups={oper8:operators}`, `helm.enabled=true`, `helm.namespaces={shop}`
+Values: `write.mode=impersonate`, `write.impersonate.groups={kooper8:operators}`, `helm.enabled=true`, `helm.namespaces={shop}`
 
 Adds, or changes (shown whole):
 
@@ -494,25 +494,25 @@ Adds, or changes (shown whole):
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-impersonate
+  name: kooper8-impersonate
 rules:
   - apiGroups: [""]
     resources: ["groups"]
     verbs: ["impersonate"]
-    resourceNames: ["oper8:operators"]
+    resourceNames: ["kooper8:operators"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: oper8-impersonate
+  name: kooper8-impersonate
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: oper8-impersonate
+  name: kooper8-impersonate
 subjects:
   - kind: ServiceAccount
-    name: oper8
-    namespace: oper8
+    name: kooper8
+    namespace: kooper8
 ```
 
 ### ConfigMap and Secret metadata
@@ -530,7 +530,7 @@ Adds, or changes (shown whole):
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-read
+  name: kooper8-read
 rules:
   - apiGroups: ["batch"]
     resources: ["cronjobs"]
@@ -612,7 +612,7 @@ Adds, or changes (shown whole):
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-read
+  name: kooper8-read
 rules:
   - apiGroups: ["batch"]
     resources: ["cronjobs"]
@@ -691,7 +691,7 @@ Adds, or changes (shown whole):
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-read
+  name: kooper8-read
 rules:
   - apiGroups: ["batch"]
     resources: ["cronjobs"]
@@ -771,7 +771,7 @@ Adds, or changes (shown whole):
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-read
+  name: kooper8-read
 rules:
   - apiGroups: ["batch"]
     resources: ["cronjobs"]
@@ -851,7 +851,7 @@ Adds, or changes (shown whole):
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: oper8-read
+  name: kooper8-read
 rules:
   - apiGroups: ["batch"]
     resources: ["cronjobs"]
@@ -926,31 +926,31 @@ Adds, or changes (shown whole):
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: oper8-ha
-  namespace: oper8
+  name: kooper8-ha
+  namespace: kooper8
 rules:
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
-    resourceNames: ["oper8-leader"]
+    resourceNames: ["kooper8-leader"]
     verbs: ["get", "update"]
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: ["oper8-commands"]
+    resourceNames: ["kooper8-commands"]
     verbs: ["get", "update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: oper8-ha
-  namespace: oper8
+  name: kooper8-ha
+  namespace: kooper8
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: oper8-ha
+  name: kooper8-ha
 subjects:
   - kind: ServiceAccount
-    name: oper8
-    namespace: oper8
+    name: kooper8
+    namespace: kooper8
 ```
 
 ### Prometheus metrics

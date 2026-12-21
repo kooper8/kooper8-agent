@@ -12,8 +12,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
-	"github.com/oper8-live/oper8-protocol/redact"
+	"github.com/kooper8/kooper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/redact"
 )
 
 func logPod() *corev1.Pod {

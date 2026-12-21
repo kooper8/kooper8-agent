@@ -4,7 +4,7 @@
 #
 #   REGISTRY=ghcr.io/acme VERSION=0.3.0 scripts/release.sh
 #
-# The chart lands at oci://$REGISTRY/charts/oper8-agent, version $VERSION;
+# The chart lands at oci://$REGISTRY/charts/kooper8-agent, version $VERSION;
 # the control plane names it with AGENT_CHART and AGENT_CHART_VERSION.
 #
 #   PUSH_IMAGE=0   do not build or push the image (IMAGE_DIGEST pins it if set)
@@ -22,7 +22,7 @@ cd "$(dirname "$0")/.."
 VERSION=${VERSION#v}
 [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "VERSION must be semver, got $VERSION" >&2; exit 1; }
 REGISTRY=${REGISTRY%/}
-IMAGE="$REGISTRY/oper8-agent"
+IMAGE="$REGISTRY/kooper8-agent"
 plain=()
 [[ ${PLAIN_HTTP:-0} == 1 ]] && plain=(--plain-http)
 
@@ -35,15 +35,15 @@ if [[ ${PUSH_IMAGE:-1} != 0 ]]; then
   platform=()
   [[ -n ${PLATFORMS:-} ]] && platform=(--platform "$PLATFORMS")
   docker buildx build "${platform[@]}" -t "$IMAGE:$VERSION" \
-    --build-context protocol="${PROTOCOL_DIR:-../oper8-protocol}" \
+    --build-context protocol="${PROTOCOL_DIR:-../kooper8-protocol}" \
     --metadata-file "$work/meta.json" --push .
   digest=$(jq -r '."containerimage.digest"' "$work/meta.json")
 fi
 [[ -z $digest || $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "bad image digest: $digest" >&2; exit 1; }
 
 echo "== chart $VERSION"
-chart="$work/oper8-agent"
-cp -R deploy/helm/oper8-agent "$chart"
+chart="$work/kooper8-agent"
+cp -R deploy/helm/kooper8-agent "$chart"
 # replace FILE OLD NEW: exactly one line equals OLD.
 replace() {
   [[ $(grep -cxF -- "$2" "$1") == 1 ]] || { echo "$1: expected one line '$2'" >&2; exit 1; }
@@ -51,23 +51,23 @@ replace() {
 }
 replace "$chart/Chart.yaml" "version: $(sed -n 's/^version: //p' "$chart/Chart.yaml")" "version: $VERSION"
 replace "$chart/Chart.yaml" "appVersion: $(sed -n 's/^appVersion: //p' "$chart/Chart.yaml")" "appVersion: \"$VERSION\""
-replace "$chart/values.yaml" "  repository: ghcr.io/oper8-live/oper8-agent" "  repository: $IMAGE"
+replace "$chart/values.yaml" "  repository: ghcr.io/kooper8/kooper8-agent" "  repository: $IMAGE"
 if [[ -n $digest ]]; then
   replace "$chart/values.yaml" '  digest: ""     # set in production: sha256:...' "  digest: \"$digest\""
 fi
 lint=$(helm lint "$chart" 2>&1) || { echo "$lint" >&2; exit 1; }
 helm package "$chart" -d "$work" >/dev/null
-out=$(helm push "$work/oper8-agent-$VERSION.tgz" "oci://$REGISTRY/charts" "${plain[@]}" 2>&1) || { echo "$out" >&2; exit 1; }
+out=$(helm push "$work/kooper8-agent-$VERSION.tgz" "oci://$REGISTRY/charts" "${plain[@]}" 2>&1) || { echo "$out" >&2; exit 1; }
 chart_digest=$(sed -n 's/^Digest: //p' <<<"$out")
 # Signing and attestation need it; fail here, not three steps later.
 [[ $chart_digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no chart digest in helm push output:" >&2; echo "$out" >&2; exit 1; }
 
-echo "chart=oci://$REGISTRY/charts/oper8-agent"
+echo "chart=oci://$REGISTRY/charts/kooper8-agent"
 echo "version=$VERSION"
 echo "chart_digest=$chart_digest"
 echo "image=$IMAGE${digest:+@$digest}"
 if [[ -n ${GITHUB_OUTPUT:-} ]]; then
   # chart_ref: the chart's repository without oci://, for attestations.
   printf 'chart=%s\nchart_ref=%s\nversion=%s\nchart_digest=%s\nimage=%s\nimage_digest=%s\n' \
-    "oci://$REGISTRY/charts/oper8-agent" "$REGISTRY/charts/oper8-agent" "$VERSION" "$chart_digest" "$IMAGE" "$digest" >>"$GITHUB_OUTPUT"
+    "oci://$REGISTRY/charts/kooper8-agent" "$REGISTRY/charts/kooper8-agent" "$VERSION" "$chart_digest" "$IMAGE" "$digest" >>"$GITHUB_OUTPUT"
 fi

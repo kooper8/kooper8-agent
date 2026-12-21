@@ -20,7 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/protocol"
 )
 
 // drainNode is `kubectl drain` through the Eviction API only, so every

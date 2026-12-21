@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/protocol"
 )
 
 // fakeCA is a minimal stand-in for the control plane's enrollment endpoint.

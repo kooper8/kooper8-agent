@@ -19,15 +19,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # go.mod resolves the protocol module from ../oper8-protocol.
-      # OPER8_REPOS_TOKEN: a read token for it while it is private; once
+      # go.mod resolves the protocol module from ../kooper8-protocol.
+      # KOOPER8_REPOS_TOKEN: a read token for it while it is private; once
       # it is public the job's own token is enough.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          repository: ${{ github.repository_owner }}/oper8-protocol
-          path: .oper8-protocol
-          token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
-      - run: mv .oper8-protocol ../oper8-protocol
+          repository: ${{ github.repository_owner }}/kooper8-protocol
+          path: .kooper8-protocol
+          token: ${{ secrets.KOOPER8_REPOS_TOKEN || github.token }}
+      - run: mv .kooper8-protocol ../kooper8-protocol
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
@@ -54,13 +54,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # go.mod resolves the protocol module from ../oper8-protocol.
-      # OPER8_REPOS_TOKEN: a read token for it while it is private; once
+      # go.mod resolves the protocol module from ../kooper8-protocol.
+      # KOOPER8_REPOS_TOKEN: a read token for it while it is private; once
       # it is public the job's own token is enough.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          repository: ${{ github.repository_owner }}/oper8-protocol
-          path: .oper8-protocol
-          token: ${{ secrets.OPER8_REPOS_TOKEN || github.token }}
-      - run: mv .oper8-protocol ../oper8-protocol
-      - run: docker build --build-context protocol=../oper8-protocol -t oper8-agent:ci .
+          repository: ${{ github.repository_owner }}/kooper8-protocol
+          path: .kooper8-protocol
+          token: ${{ secrets.KOOPER8_REPOS_TOKEN || github.token }}
+      - run: mv .kooper8-protocol ../kooper8-protocol
+      - run: docker build --build-context protocol=../kooper8-protocol -t kooper8-agent:ci .

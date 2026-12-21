@@ -11,7 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stesting "k8s.io/client-go/testing"
 
-	"github.com/oper8-live/oper8-protocol/redact"
+	"github.com/kooper8/kooper8-protocol/redact"
 )
 
 func TestForbiddenUnderImpersonationIsExplained(t *testing.T) {
@@ -23,14 +23,14 @@ func TestForbiddenUnderImpersonationIsExplained(t *testing.T) {
 	}{
 		{
 			name:        "agent may not impersonate (constrained impersonation wording)",
-			apiMsg:      `User "system:serviceaccount:oper8:oper8" cannot impersonate-on:user-info:get resource "pods" in API group "" in the namespace "default"`,
+			apiMsg:      `User "system:serviceaccount:kooper8:kooper8" cannot impersonate-on:user-info:get resource "pods" in API group "" in the namespace "default"`,
 			impersonate: true,
 			want: []string{`not allowed to impersonate "alice@corp.com"`, `groups ["oncall"]`,
 				"write.impersonate.users", "write.impersonate.groups", "impersonate-on:user-info:get"},
 		},
 		{
 			name:        "agent may not impersonate (legacy wording)",
-			apiMsg:      `User "system:serviceaccount:oper8:oper8" cannot impersonate resource "users" in API group "" at the cluster scope`,
+			apiMsg:      `User "system:serviceaccount:kooper8:kooper8" cannot impersonate resource "users" in API group "" at the cluster scope`,
 			impersonate: true,
 			want:        []string{`not allowed to impersonate "alice@corp.com"`, "write.impersonate.users"},
 		},
@@ -43,7 +43,7 @@ func TestForbiddenUnderImpersonationIsExplained(t *testing.T) {
 		},
 		{
 			name:   "agent acting as itself: error passed through",
-			apiMsg: `User "system:serviceaccount:oper8:oper8" cannot get resource "pods" in API group "" in the namespace "default"`,
+			apiMsg: `User "system:serviceaccount:kooper8:kooper8" cannot get resource "pods" in API group "" in the namespace "default"`,
 			reject: []string{"impersonat", "RBAC must grant"},
 		},
 	}

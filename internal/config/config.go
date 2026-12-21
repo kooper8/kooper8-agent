@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/protocol"
 )
 
 type Config struct {

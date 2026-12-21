@@ -9,7 +9,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
-	"github.com/oper8-live/oper8-agent/internal/metrics"
+	"github.com/kooper8/kooper8-agent/internal/metrics"
 )
 
 // Each command lands in exactly one result, labelled by a known action.

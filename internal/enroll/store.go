@@ -47,7 +47,7 @@ func (s *SecretStore) Save(ctx context.Context, certPEM, keyPEM []byte) error {
 			ObjectMeta: metav1.ObjectMeta{Name: s.Name, Namespace: s.Namespace},
 			Type:       corev1.SecretTypeOpaque,
 			Data:       map[string][]byte{certKey: certPEM, keyKey: keyPEM},
-		}, metav1.CreateOptions{FieldManager: "oper8"})
+		}, metav1.CreateOptions{FieldManager: "kooper8"})
 		return err
 	}
 	if err != nil {
@@ -57,7 +57,7 @@ func (s *SecretStore) Save(ctx context.Context, certPEM, keyPEM []byte) error {
 		sec.Data = map[string][]byte{}
 	}
 	sec.Data[certKey], sec.Data[keyKey] = certPEM, keyPEM
-	_, err = secrets.Update(ctx, sec, metav1.UpdateOptions{FieldManager: "oper8"})
+	_, err = secrets.Update(ctx, sec, metav1.UpdateOptions{FieldManager: "kooper8"})
 	return err
 }
 

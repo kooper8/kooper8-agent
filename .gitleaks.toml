@@ -2,7 +2,7 @@
 # redactor's test, which needs secret-shaped strings to prove they are
 # redacted; every one is a fake (most say PLANTED). Keep real secrets out of
 # it like anywhere else: nothing else is allowed.
-title = "oper8"
+title = "kooper8"
 
 [extend]
 useDefault = true

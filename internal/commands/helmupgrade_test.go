@@ -8,7 +8,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/protocol"
 )
 
 func upgradePayload(dryRun bool, values string, params map[string]string) protocol.CommandPayload {
@@ -84,7 +84,7 @@ func TestHelmUpgradeLifecycle(t *testing.T) {
 		t.Fatalf("upgrade: %+v", m.Helm)
 	}
 	rel, err := f.cfg.Releases.Last("shop")
-	if err != nil || rel.Version != 2 || rel.Labels["oper8.dev/plan"] != "pl_up" || !strings.Contains(rel.Info.Description, "pl_up") {
+	if err != nil || rel.Version != 2 || rel.Labels["kooper8.dev/plan"] != "pl_up" || !strings.Contains(rel.Info.Description, "pl_up") {
 		t.Fatalf("stored release: %+v %v", rel, err)
 	}
 	if b, _ := json.Marshal(rel.Config); !strings.Contains(string(b), `"replicaCount":5`) || !strings.Contains(string(b), `"tag":"1.0"`) {

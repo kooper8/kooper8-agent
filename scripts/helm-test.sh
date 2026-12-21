@@ -3,7 +3,7 @@
 # configurations are refused at render time.
 set -euo pipefail
 cd "$(dirname "$0")/.."   # the agent module
-CHART=deploy/helm/oper8-agent
+CHART=deploy/helm/kooper8-agent
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' >"$WORK/ca.crt"
@@ -65,7 +65,7 @@ refused "debug under impersonation" "needs write.mode=direct" --set write.mode=i
 ok "debug" --set write.mode=direct --set write.debug.enabled=true --set 'write.debug.namespaces={shop}'
 grep -q 'ENABLE_DEBUG, value: "true"' "$WORK/out.yaml" || { echo "FAIL: write.debug did not set ENABLE_DEBUG" >&2; exit 1; }
 grep -q 'name: t-debug' "$WORK/out.yaml" && grep -A3 'kind: RoleBinding' "$WORK/out.yaml" | grep -q 'namespace: shop' || { echo "FAIL: no debug RoleBinding in shop" >&2; exit 1; }
-awk '/^# Source: oper8-agent\/templates\/rbac-debug.yaml/{f=1;next} /^# Source:/{f=0} f' "$WORK/out.yaml" | grep -v '^\s*#' >"$WORK/debug.yaml"
+awk '/^# Source: kooper8-agent\/templates\/rbac-debug.yaml/{f=1;next} /^# Source:/{f=0} f' "$WORK/out.yaml" | grep -v '^\s*#' >"$WORK/debug.yaml"
 grep -q "pods/ephemeralcontainers" "$WORK/debug.yaml" || { echo "FAIL: the debug RBAC was not found in the render" >&2; exit 1; }
 grep -qE 'secrets|clusterroles|clusterrolebindings|"escalate"|"bind"|impersonate|pods/exec|"\*"' "$WORK/debug.yaml" && { echo "FAIL: the debug role grants more than it should" >&2; exit 1; }
 grep -q 'kind: ClusterRoleBinding' "$WORK/debug.yaml" && { echo "FAIL: namespaced debug got a ClusterRoleBinding" >&2; exit 1; }
@@ -205,7 +205,7 @@ hardened "hardening, every tier" --set write.mode=direct --set write.apply=true 
   --set collect.helmReleases=true --set collect.helmHistory=true --set collect.rbac=true \
   --set collect.apiServerMetrics=true --set collect.vulnerabilityReports=true
 hardened "hardening, HA and metrics" --set ha.enabled=true --set metrics.enabled=true
-hardened "hardening, impersonation and Helm" --set write.mode=impersonate --set 'write.impersonate.groups={oper8:operators}' \
+hardened "hardening, impersonation and Helm" --set write.mode=impersonate --set 'write.impersonate.groups={kooper8:operators}' \
   --set helm.enabled=true --set 'helm.namespaces={shop}'
 
 # The image: distroless static, non-root user, no shell stage at run time.

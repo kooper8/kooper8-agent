@@ -23,7 +23,7 @@ import (
 	"helm.sh/helm/v3/pkg/registry"
 	"sigs.k8s.io/yaml"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/protocol"
 )
 
 // ChartFetcher downloads a chart and checks it against the approved digest.

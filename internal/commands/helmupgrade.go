@@ -25,8 +25,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
-	"github.com/oper8-live/oper8-protocol/redact"
+	"github.com/kooper8/kooper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/redact"
 )
 
 const maxValuesChanged = 100
@@ -149,10 +149,10 @@ func helmUpgrade(ctx context.Context, _ kubernetes.Interface, p *protocol.Comman
 	setValuesMode(up, reuse)
 	up.Wait, up.Timeout = false, helmTimeout(ctx)
 	up.PostRenderer = scopeCheck{env: env, policy: e.Policy, namespace: p.Namespace}
-	up.Description = "Upgrade by oper8"
+	up.Description = "Upgrade by kooper8"
 	if id := planID(p.Plan); id != "" {
-		up.Labels = map[string]string{"oper8.dev/plan": id}
-		up.Description = "Upgrade by oper8 plan " + id
+		up.Labels = map[string]string{"kooper8.dev/plan": id}
+		up.Description = "Upgrade by kooper8 plan " + id
 	}
 	out, err := up.RunWithContext(ctx, p.Name, ch, vals)
 	if err != nil {

@@ -16,12 +16,12 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	"github.com/oper8-live/oper8-agent/internal/metrics"
-	"github.com/oper8-live/oper8-protocol/protocol"
-	"github.com/oper8-live/oper8-protocol/redact"
+	"github.com/kooper8/kooper8-agent/internal/metrics"
+	"github.com/kooper8/kooper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/redact"
 )
 
-const fieldManager = "oper8"
+const fieldManager = "kooper8"
 
 const (
 	TierReadMeta = "read-meta"
@@ -393,7 +393,7 @@ func explainForbidden(err error, actor *protocol.Actor) error {
 			fix += " and each group to write.impersonate.groups"
 		}
 		return fmt.Errorf("the agent is not allowed to impersonate %s: %s in the Helm values "+
-			"(or the oper8-impersonate ClusterRole) and retry: %w", who, fix, err)
+			"(or the kooper8-impersonate ClusterRole) and retry: %w", who, fix, err)
 	}
 	return fmt.Errorf("%s is not allowed to do this: with write.mode=impersonate the agent acts "+
 		"as the person asking, so their own Kubernetes RBAC must grant it: %w", who, err)

@@ -14,8 +14,8 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
-	"github.com/oper8-live/oper8-protocol/redact"
+	"github.com/kooper8/kooper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/redact"
 )
 
 func applyExecutor(t *testing.T, pol Policy) (*Executor, func(protocol.CommandPayload) protocol.CommandResult, *fake.Clientset) {
@@ -100,7 +100,7 @@ func TestApplyDryRunReport(t *testing.T) {
 	res := run(applyCmd(webEdit, func(p *protocol.CommandPayload) { p.DryRun = true }))
 	m := decodeMutation(t, res)
 	pa := (*seen)[0].(k8stesting.PatchActionImpl)
-	if o := pa.GetPatchOptions(); len(o.DryRun) != 1 || o.FieldManager != "oper8" || o.Force == nil || !*o.Force || pa.GetPatchType() != "application/apply-patch+yaml" {
+	if o := pa.GetPatchOptions(); len(o.DryRun) != 1 || o.FieldManager != "kooper8" || o.Force == nil || !*o.Force || pa.GetPatchType() != "application/apply-patch+yaml" {
 		t.Fatalf("apply options: %+v %s", o, pa.GetPatchType())
 	}
 	r := m.Apply

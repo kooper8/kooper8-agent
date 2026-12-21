@@ -33,8 +33,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/yaml"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
-	"github.com/oper8-live/oper8-protocol/redact"
+	"github.com/kooper8/kooper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/redact"
 )
 
 // helmSlot allows one Helm operation at a time: charts are held in memory.
@@ -152,10 +152,10 @@ func helmInstall(ctx context.Context, _ kubernetes.Interface, p *protocol.Comman
 	in.SkipCRDs, in.DisableHooks = skipCRDs, p.Params[protocol.HelmDisableHooks] == "true"
 	in.Wait, in.Timeout = false, helmTimeout(ctx)
 	in.PostRenderer = scopeCheck{env: env, policy: e.Policy, namespace: p.Namespace, crdKinds: crdKinds}
-	in.Description = "Install by oper8"
+	in.Description = "Install by kooper8"
 	if id := planID(p.Plan); id != "" {
-		in.Labels = map[string]string{"oper8.dev/plan": id}
-		in.Description = "Install by oper8 plan " + id
+		in.Labels = map[string]string{"kooper8.dev/plan": id}
+		in.Description = "Install by kooper8 plan " + id
 	}
 	out, err := in.RunWithContext(ctx, ch, vals)
 	if err != nil {
@@ -229,9 +229,9 @@ func helmUninstall(ctx context.Context, _ kubernetes.Interface, p *protocol.Comm
 	report.Objects, report.Truncated = planned(objs)
 	un := action.NewUninstall(env.cfg)
 	un.Wait, un.Timeout = false, helmTimeout(ctx)
-	un.Description = "Uninstall by oper8"
+	un.Description = "Uninstall by kooper8"
 	if id := planID(p.Plan); id != "" {
-		un.Description = "Uninstall by oper8 plan " + id
+		un.Description = "Uninstall by kooper8 plan " + id
 	}
 	res, err := un.Run(p.Name)
 	if err != nil {

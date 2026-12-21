@@ -1,6 +1,6 @@
 # Agent configuration
 
-The agent reads all of its settings from the environment ([`internal/config/config.go`](../internal/config/config.go)). It refuses to start when a value is invalid. If you install with Helm, set the chart values instead: they are documented in [`values.yaml`](../deploy/helm/oper8-agent/values.yaml) and the [deployment runbook](deploy-runbook.md#5-helm-values-reference). The **Chart value** column is the Helm value that sets it; the chart always sets the file paths and the variables marked *(chart sets)* itself.
+The agent reads all of its settings from the environment ([`internal/config/config.go`](../internal/config/config.go)). It refuses to start when a value is invalid. If you install with Helm, set the chart values instead: they are documented in [`values.yaml`](../deploy/helm/kooper8-agent/values.yaml) and the [deployment runbook](deploy-runbook.md#5-helm-values-reference). The **Chart value** column is the Helm value that sets it; the chart always sets the file paths and the variables marked *(chart sets)* itself.
 
 ## Identity and connection
 
@@ -57,11 +57,11 @@ The agent reads all of its settings from the environment ([`internal/config/conf
 Logs are off by default. To turn them on for an installed agent:
 
 ```bash
-helm upgrade oper8 oci://ghcr.io/oper8-live/charts/oper8-agent --version X.Y.Z -n oper8 \
+helm upgrade kooper8 oci://ghcr.io/kooper8/charts/kooper8-agent --version X.Y.Z -n kooper8 \
   --reuse-values --set logs.enabled=true
 ```
 
-The value is `logs.enabled`, plural. Helm accepts a misspelled key such as `log.enabled` without complaint and the chart ignores it, so the agent stays without logs. Check what the release actually has with `helm get values oper8 -n oper8`.
+The value is `logs.enabled`, plural. Helm accepts a misspelled key such as `log.enabled` without complaint and the chart ignores it, so the agent stays without logs. Check what the release actually has with `helm get values kooper8 -n kooper8`.
 
 ## Collection
 

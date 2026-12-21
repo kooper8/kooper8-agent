@@ -22,9 +22,9 @@ import (
 	"k8s.io/client-go/tools/cache"
 	metricsclient "k8s.io/metrics/pkg/client/clientset/versioned"
 
-	"github.com/oper8-live/oper8-agent/internal/transport"
-	"github.com/oper8-live/oper8-protocol/protocol"
-	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
+	"github.com/kooper8/kooper8-agent/internal/transport"
+	"github.com/kooper8/kooper8-protocol/protocol"
+	pb "github.com/kooper8/kooper8-protocol/protocol/kubeagentv2"
 )
 
 type Collector struct {

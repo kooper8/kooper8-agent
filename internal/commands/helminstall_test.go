@@ -20,7 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/protocol"
 )
 
 const testChartDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -212,7 +212,7 @@ func TestHelmInstallLifecycle(t *testing.T) {
 		t.Fatalf("install: %+v %+v", m, m.Helm)
 	}
 	rel, err := f.cfg.Releases.Last("shop")
-	if err != nil || rel.Labels["oper8.dev/plan"] != "pl_123" || rel.Config["replicaCount"] == nil {
+	if err != nil || rel.Labels["kooper8.dev/plan"] != "pl_123" || rel.Config["replicaCount"] == nil {
 		t.Fatalf("stored release: %+v %v", rel, err)
 	}
 

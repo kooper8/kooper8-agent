@@ -5,31 +5,31 @@
 apiVersion: coordination.k8s.io/v1
 kind: Lease
 metadata:
-  name: {{ include "oper8-agent.lease" . }}
+  name: {{ include "kooper8-agent.lease" . }}
   namespace: {{ .Release.Namespace }}
-  labels: {{- include "oper8-agent.labels" . | nindent 4 }}
+  labels: {{- include "kooper8-agent.labels" . | nindent 4 }}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "oper8-agent.journal" . }}
+  name: {{ include "kooper8-agent.journal" . }}
   namespace: {{ .Release.Namespace }}
-  labels: {{- include "oper8-agent.labels" . | nindent 4 }}
+  labels: {{- include "kooper8-agent.labels" . | nindent 4 }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: {{ .Release.Name }}-ha
   namespace: {{ .Release.Namespace }}
-  labels: {{- include "oper8-agent.labels" . | nindent 4 }}
+  labels: {{- include "kooper8-agent.labels" . | nindent 4 }}
 rules:
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
-    resourceNames: [{{ include "oper8-agent.lease" . | quote }}]
+    resourceNames: [{{ include "kooper8-agent.lease" . | quote }}]
     verbs: ["get", "update"]
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: [{{ include "oper8-agent.journal" . | quote }}]
+    resourceNames: [{{ include "kooper8-agent.journal" . | quote }}]
     verbs: ["get", "update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -37,7 +37,7 @@ kind: RoleBinding
 metadata:
   name: {{ .Release.Name }}-ha
   namespace: {{ .Release.Namespace }}
-  labels: {{- include "oper8-agent.labels" . | nindent 4 }}
+  labels: {{- include "kooper8-agent.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -53,10 +53,10 @@ kind: PodDisruptionBudget
 metadata:
   name: {{ .Release.Name }}
   namespace: {{ .Release.Namespace }}
-  labels: {{- include "oper8-agent.labels" . | nindent 4 }}
+  labels: {{- include "kooper8-agent.labels" . | nindent 4 }}
 spec:
   minAvailable: 1
   selector:
-    matchLabels: {{- include "oper8-agent.selector" . | nindent 6 }}
+    matchLabels: {{- include "kooper8-agent.selector" . | nindent 6 }}
 {{- end }}
 {{- end }}

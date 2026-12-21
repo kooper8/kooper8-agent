@@ -109,7 +109,7 @@ logs:
   redactPatterns: []
 
 image:
-  repository: ghcr.io/oper8-live/oper8-agent
+  repository: ghcr.io/kooper8/kooper8-agent
   tag: ""        # defaults to .Chart.AppVersion
   digest: ""     # set in production: sha256:...
   pullPolicy: IfNotPresent

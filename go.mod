@@ -1,10 +1,10 @@
-module github.com/oper8-live/oper8-agent
+module github.com/kooper8/kooper8-agent
 
 go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.12
-	github.com/oper8-live/oper8-protocol v0.1.0
+	github.com/kooper8/kooper8-protocol v0.1.0
 	github.com/prometheus/client_golang v1.24.0
 	helm.sh/helm/v3 v3.22.2
 	k8s.io/api v0.37.1
@@ -136,4 +136,4 @@ require (
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
 )
 
-replace github.com/oper8-live/oper8-protocol => ../oper8-protocol
+replace github.com/kooper8/kooper8-protocol => ../kooper8-protocol

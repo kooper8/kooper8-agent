@@ -17,7 +17,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/protocol"
 )
 
 func debugExecutor(t *testing.T, pol Policy) (func(protocol.CommandPayload) protocol.CommandResult, *fake.Clientset) {
@@ -110,11 +110,11 @@ func TestDebugSession(t *testing.T) {
 
 	// The dry run changes nothing and says what would happen.
 	m := decodeMutation(t, run(contract(protocol.ActionDebugPod, "shop", "web-1", debugParams(nil), func(p *protocol.CommandPayload) { p.DryRun = true })))
-	if d := m.Debug; d == nil || d.User != "ana@example.com" || d.Container != "oper8-debug-abc123def" || d.Minutes != 10 ||
-		!d.ExpiresAt.Equal(t0.Add(10*time.Minute)) || !strings.Contains(d.Attach, "kubectl attach -it -n shop web-1 -c oper8-debug-abc123def") {
+	if d := m.Debug; d == nil || d.User != "ana@example.com" || d.Container != "kooper8-debug-abc123def" || d.Minutes != 10 ||
+		!d.ExpiresAt.Equal(t0.Add(10*time.Minute)) || !strings.Contains(d.Attach, "kubectl attach -it -n shop web-1 -c kooper8-debug-abc123def") {
 		t.Fatalf("report: %+v", m.Debug)
 	}
-	if _, err := cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{}); err == nil {
+	if _, err := cs.RbacV1().Roles("shop").Get(ctx, "kooper8-debug-abc123def", metav1.GetOptions{}); err == nil {
 		t.Fatal("the dry run granted access")
 	}
 	if p, _ := cs.CoreV1().Pods("shop").Get(ctx, "web-1", metav1.GetOptions{}); len(p.Spec.EphemeralContainers) != 0 {
@@ -134,7 +134,7 @@ func TestDebugSession(t *testing.T) {
 		len(sc.Capabilities.Drop) != 1 || len(sc.Capabilities.Add) != 0 {
 		t.Fatalf("container: %+v %+v", ec, sc)
 	}
-	role, err := cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{})
+	role, err := cs.RbacV1().Roles("shop").Get(ctx, "kooper8-debug-abc123def", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestDebugSession(t *testing.T) {
 	if role.Annotations[protocol.DebugExpiresAnnot] != "2026-12-03T10:10:00Z" {
 		t.Fatalf("expiry: %v", role.Annotations)
 	}
-	b, err := cs.RbacV1().RoleBindings("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{})
+	b, err := cs.RbacV1().RoleBindings("shop").Get(ctx, "kooper8-debug-abc123def", metav1.GetOptions{})
 	if err != nil || len(b.Subjects) != 1 || b.Subjects[0].Kind != "User" || b.Subjects[0].Name != "ana@example.com" || b.RoleRef.Kind != "Role" {
 		t.Fatalf("binding: %+v %v", b, err)
 	}
@@ -163,15 +163,15 @@ func TestDebugSession(t *testing.T) {
 	// The reaper leaves it until it expires, then deletes it.
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	reapOnce(ctx, cs, "", log)
-	if _, err := cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{}); err != nil {
+	if _, err := cs.RbacV1().Roles("shop").Get(ctx, "kooper8-debug-abc123def", metav1.GetOptions{}); err != nil {
 		t.Fatal("reaped before expiry")
 	}
 	debugNow = func() time.Time { return t0.Add(11 * time.Minute) }
 	reapOnce(ctx, cs, "", log)
-	if _, err := cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{}); err == nil {
+	if _, err := cs.RbacV1().Roles("shop").Get(ctx, "kooper8-debug-abc123def", metav1.GetOptions{}); err == nil {
 		t.Fatal("an expired role kept")
 	}
-	if _, err := cs.RbacV1().RoleBindings("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{}); err == nil {
+	if _, err := cs.RbacV1().RoleBindings("shop").Get(ctx, "kooper8-debug-abc123def", metav1.GetOptions{}); err == nil {
 		t.Fatal("an expired binding kept")
 	}
 	// end_debug after expiry: nothing to do, and it says so.
@@ -197,18 +197,18 @@ func TestEndDebug(t *testing.T) {
 	if !strings.Contains(m.Message, "would end ana@example.com") {
 		t.Fatalf("dry run: %s", m.Message)
 	}
-	if _, err := cs.RbacV1().Roles("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{}); err != nil {
+	if _, err := cs.RbacV1().Roles("shop").Get(ctx, "kooper8-debug-abc123def", metav1.GetOptions{}); err != nil {
 		t.Fatal("the dry run ended it")
 	}
 	m = decodeMutation(t, run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "abc123def"}, nil)))
 	if !strings.Contains(m.Message, "can no longer attach") {
 		t.Fatalf("end: %s", m.Message)
 	}
-	if _, err := cs.RbacV1().RoleBindings("shop").Get(ctx, "oper8-debug-abc123def", metav1.GetOptions{}); err == nil {
+	if _, err := cs.RbacV1().RoleBindings("shop").Get(ctx, "kooper8-debug-abc123def", metav1.GetOptions{}); err == nil {
 		t.Fatal("binding kept")
 	}
 	// A role with the name that is not the session's is not touched.
-	_, _ = cs.RbacV1().Roles("shop").Create(ctx, rbacRole("oper8-debug-zzz999zzz"), metav1.CreateOptions{})
+	_, _ = cs.RbacV1().Roles("shop").Create(ctx, rbacRole("kooper8-debug-zzz999zzz"), metav1.CreateOptions{})
 	if res := run(contract(protocol.ActionEndDebug, "shop", "web-1", map[string]string{"session": "zzz999zzz"}, nil)); res.OK {
 		t.Fatal("deleted a role that is not a session's")
 	}

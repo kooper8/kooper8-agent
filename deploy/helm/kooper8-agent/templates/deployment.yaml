@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: {{ .Release.Name }}
   namespace: {{ .Release.Namespace }}
-  labels: {{- include "oper8-agent.labels" . | nindent 4 }}
+  labels: {{- include "kooper8-agent.labels" . | nindent 4 }}
 spec:
   {{- if .Values.ha.enabled }}
   replicas: {{ .Values.ha.replicas }}
@@ -17,10 +17,10 @@ spec:
     type: Recreate     # never two agents with the same identity at once
   {{- end }}
   selector:
-    matchLabels: {{- include "oper8-agent.selector" . | nindent 6 }}
+    matchLabels: {{- include "kooper8-agent.selector" . | nindent 6 }}
   template:
     metadata:
-      labels: {{- include "oper8-agent.selector" . | nindent 8 }}
+      labels: {{- include "kooper8-agent.selector" . | nindent 8 }}
       annotations:
         {{- if .Values.metrics.enabled }}
         prometheus.io/scrape: "true"
@@ -47,7 +47,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: agent
-          image: {{ include "oper8-agent.image" . }}
+          image: {{ include "kooper8-agent.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - { name: CLUSTER_ID, value: {{ .Values.clusterId | quote }} }
@@ -56,15 +56,15 @@ spec:
             - { name: BACKEND_CA_FILE, value: /etc/agent/trust/backend-ca.crt }
             - { name: COMMAND_PUBKEY_FILE, value: /etc/agent/trust/command-pub.pem }
             - { name: JOIN_TOKEN_FILE, value: /etc/agent/join/token }
-            - { name: CRED_SECRET_NAME, value: {{ include "oper8-agent.credSecret" . | quote }} }
+            - { name: CRED_SECRET_NAME, value: {{ include "kooper8-agent.credSecret" . | quote }} }
             - name: POD_NAMESPACE
               valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
             {{- if .Values.ha.enabled }}
             - { name: LEADER_ELECT, value: "true" }
             - name: POD_NAME
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
-            - { name: LEASE_NAME, value: {{ include "oper8-agent.lease" . | quote }} }
-            - { name: COMMAND_JOURNAL, value: {{ include "oper8-agent.journal" . | quote }} }
+            - { name: LEASE_NAME, value: {{ include "kooper8-agent.lease" . | quote }} }
+            - { name: COMMAND_JOURNAL, value: {{ include "kooper8-agent.journal" . | quote }} }
             {{- end }}
             - { name: ENABLE_WRITE, value: {{ ne .Values.write.mode "none" | quote }} }
             - { name: ENABLE_APPLY, value: {{ and .Values.write.apply (ne .Values.write.mode "none") | quote }} }
@@ -135,10 +135,10 @@ spec:
             {{- end }}
       volumes:
         - name: trust
-          secret: { secretName: {{ include "oper8-agent.trustSecret" . }}, defaultMode: 0444 }
+          secret: { secretName: {{ include "kooper8-agent.trustSecret" . }}, defaultMode: 0444 }
         - name: join
           secret:
-            secretName: {{ include "oper8-agent.joinSecret" . }}
+            secretName: {{ include "kooper8-agent.joinSecret" . }}
             defaultMode: 0440
             optional: true   # not needed once the agent has its own credentials
         {{- if $helm }}
@@ -164,13 +164,13 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             - topologyKey: kubernetes.io/hostname
               labelSelector:
-                matchLabels: {{- include "oper8-agent.selector" . | nindent 18 }}
+                matchLabels: {{- include "kooper8-agent.selector" . | nindent 18 }}
           {{- else }}
           preferredDuringSchedulingIgnoredDuringExecution:
             - weight: 100
               podAffinityTerm:
                 topologyKey: kubernetes.io/hostname
                 labelSelector:
-                  matchLabels: {{- include "oper8-agent.selector" . | nindent 20 }}
+                  matchLabels: {{- include "kooper8-agent.selector" . | nindent 20 }}
           {{- end }}
       {{- end }}

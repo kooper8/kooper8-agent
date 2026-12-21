@@ -15,7 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	k8stesting "k8s.io/client-go/testing"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
+	"github.com/kooper8/kooper8-protocol/protocol"
 )
 
 const plantedEnv = "planted-env-s3cr3t"
@@ -137,7 +137,7 @@ func TestContractDryRunScale(t *testing.T) {
 		t.Fatalf("API calls = %d", len(*seen))
 	}
 	pa := (*seen)[0].(k8stesting.PatchActionImpl)
-	if o := pa.GetPatchOptions(); len(o.DryRun) != 1 || o.DryRun[0] != metav1.DryRunAll || o.FieldManager != "oper8" {
+	if o := pa.GetPatchOptions(); len(o.DryRun) != 1 || o.DryRun[0] != metav1.DryRunAll || o.FieldManager != "kooper8" {
 		t.Fatalf("patch options = %+v", o)
 	}
 	// The precondition travels in the patch, so the API server enforces it

@@ -16,7 +16,7 @@ import (
 	metadatafake "k8s.io/client-go/metadata/fake"
 	metricsfake "k8s.io/metrics/pkg/client/clientset/versioned/fake"
 
-	"github.com/oper8-live/oper8-agent/internal/transport"
+	"github.com/kooper8/kooper8-agent/internal/transport"
 )
 
 func secretMeta(ns, name string, labels map[string]string) *metav1.PartialObjectMetadata {

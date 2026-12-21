@@ -16,8 +16,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/oper8-live/oper8-protocol/protocol"
-	pb "github.com/oper8-live/oper8-protocol/protocol/kubeagentv2"
+	"github.com/kooper8/kooper8-protocol/protocol"
+	pb "github.com/kooper8/kooper8-protocol/protocol/kubeagentv2"
 )
 
 // fakeGateway accepts one agent, offering the given subprotocols (nil acts
