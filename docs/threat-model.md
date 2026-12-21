@@ -119,8 +119,12 @@ logs or annotations, into proposing harmful changes.
 - **Policy.** Guardrails see `principal.type`. The defaults make agents
   read-only in `environment=prod` clusters and block large replica jumps,
   `:latest` images and destructive deletes.
-- **Two people.** A plan an agent proposes cannot be approved by the agent,
-  or by its owner.
+- **A person decides.** A plan an agent proposes cannot be approved by the
+  agent, or with any API token of its owner. Its owner may approve it only
+  signed in to the console or Slack, and by default only on clusters an admin
+  marked as non-production. Everywhere else, and everywhere when the
+  organization chooses `never`, it takes a second person. With `always`, one
+  person whose console session is stolen can both propose and approve.
 - **Cluster text is data.** Tool results are marked as data, and the server
   never acts on their content.
 
