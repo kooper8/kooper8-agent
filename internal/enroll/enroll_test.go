@@ -45,7 +45,7 @@ type fakeCA struct {
 
 func newFakeCA(t *testing.T) *fakeCA {
 	t.Helper()
-	f := &fakeCA{token: "op8t_good", issueCN: "c1", ttl: time.Hour}
+	f := &fakeCA{token: "ko8t_good", issueCN: "c1", ttl: time.Hour}
 	f.key, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "ca"},
@@ -125,7 +125,7 @@ func (f *fakeCA) manager(dir, token string) *Manager {
 func TestEnrollPersistsAndReloads(t *testing.T) {
 	f := newFakeCA(t)
 	dir := t.TempDir()
-	m := f.manager(dir, "op8t_good")
+	m := f.manager(dir, "ko8t_good")
 	if err := m.Init(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -153,15 +153,15 @@ func TestEnrollFailures(t *testing.T) {
 	if err := f.manager(t.TempDir(), "").Init(context.Background()); err == nil {
 		t.Fatal("no creds and no token must fail")
 	}
-	if err := f.manager(t.TempDir(), "op8t_bad").Init(context.Background()); err == nil {
+	if err := f.manager(t.TempDir(), "ko8t_bad").Init(context.Background()); err == nil {
 		t.Fatal("bad token must fail")
 	}
 	// A server that issues a cert for a different cluster must be refused.
 	f.issueCN = "other"
-	if err := f.manager(t.TempDir(), "op8t_good").Init(context.Background()); err == nil {
+	if err := f.manager(t.TempDir(), "ko8t_good").Init(context.Background()); err == nil {
 		t.Fatal("cert for another identity must be rejected")
 	}
-	m := f.manager(t.TempDir(), "op8t_good")
+	m := f.manager(t.TempDir(), "ko8t_good")
 	m.URL = "http://insecure"
 	if err := m.Init(context.Background()); err == nil {
 		t.Fatal("plain http enrollment URL must be rejected")
@@ -171,7 +171,7 @@ func TestEnrollFailures(t *testing.T) {
 func TestRenewRotatesKey(t *testing.T) {
 	f := newFakeCA(t)
 	f.ttl = 3 * time.Second // renew at ~2s
-	m := f.manager(t.TempDir(), "op8t_good")
+	m := f.manager(t.TempDir(), "ko8t_good")
 	if err := m.Init(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestRenewRotatesKey(t *testing.T) {
 // follow the clock, or the certificate expires before the timer fires.
 func TestRenewsAfterSleep(t *testing.T) {
 	f := newFakeCA(t) // certificates last an hour: renewal is due after 40 minutes
-	m := f.manager(t.TempDir(), "op8t_good")
+	m := f.manager(t.TempDir(), "ko8t_good")
 	var slept atomic.Int64
 	m.Now = func() time.Time { return time.Now().Add(time.Duration(slept.Load())) }
 	m.clockCheck = 10 * time.Millisecond
@@ -236,7 +236,7 @@ func TestSeparateAgentCA(t *testing.T) {
 	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &f.issuerKey.PublicKey, f.issuerKey)
 	f.issuer, _ = x509.ParseCertificate(der)
 
-	if err := f.manager(t.TempDir(), "op8t_good").Init(context.Background()); err == nil {
+	if err := f.manager(t.TempDir(), "ko8t_good").Init(context.Background()); err == nil {
 		t.Fatal("a certificate from a CA that is not in the CA file must be rejected")
 	}
 	both, _ := os.ReadFile(f.caFile)
@@ -244,7 +244,7 @@ func TestSeparateAgentCA(t *testing.T) {
 	if err := os.WriteFile(f.caFile, both, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.manager(t.TempDir(), "op8t_good").Init(context.Background()); err != nil {
+	if err := f.manager(t.TempDir(), "ko8t_good").Init(context.Background()); err != nil {
 		t.Fatalf("both CAs in the CA file: %v", err)
 	}
 
@@ -260,7 +260,7 @@ func TestSeparateAgentCA(t *testing.T) {
 	fake.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{sder}, PrivateKey: skey}}}
 	fake.StartTLS()
 	t.Cleanup(fake.Close)
-	m := f.manager(t.TempDir(), "op8t_good")
+	m := f.manager(t.TempDir(), "ko8t_good")
 	m.URL = fake.URL
 	if err := m.Init(context.Background()); err == nil {
 		t.Fatal("a gateway certificate from the agent CA must be rejected")
