@@ -50,7 +50,7 @@ ENROLL_URL=https://enroll.example.com \
 BACKEND_CA_FILE=ca.crt \
 COMMAND_PUBKEY_FILE=command-pub.pem \
 CRED_DIR=./creds \
-JOIN_TOKEN=op8t_... \
+JOIN_TOKEN=ko8t_... \
 go run ./cmd/agent
 ```
 

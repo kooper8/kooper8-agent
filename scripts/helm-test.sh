@@ -9,7 +9,7 @@ trap 'rm -rf "$WORK"' EXIT
 printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' >"$WORK/ca.crt"
 printf -- '-----BEGIN PUBLIC KEY-----\nMCow\n-----END PUBLIC KEY-----\n' >"$WORK/pub.pem"
 BASE=(--set clusterId=ci --set backend.url=wss://gw.example.com/agent --set backend.enrollUrl=https://gw.example.com:8444
-  --set-file backend.caBundle="$WORK/ca.crt" --set-file commandSigning.publicKeys="$WORK/pub.pem" --set joinToken=op8t_x)
+  --set-file backend.caBundle="$WORK/ca.crt" --set-file commandSigning.publicKeys="$WORK/pub.pem" --set joinToken=ko8t_x)
 
 helm lint "$CHART" "${BASE[@]}"
 
