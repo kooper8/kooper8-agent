@@ -42,6 +42,14 @@ func TestForbiddenUnderImpersonationIsExplained(t *testing.T) {
 			reject:      []string{"write.impersonate"},
 		},
 		{
+			name: "GKE Warden protects a managed namespace",
+			apiMsg: `User "alice@corp.com" cannot patch resource "deployments" in API group "apps" in the namespace "kube-system": ` +
+				`GKE Warden authz [denied by managed-namespaces-limitation]: the namespace "kube-system" is managed and the request's verb "patch" is denied`,
+			impersonate: true,
+			want:        []string{"GKE blocks this change", "no Kubernetes RBAC can grant it", "managed-namespaces-limitation"},
+			reject:      []string{"their own Kubernetes RBAC", "write.impersonate"},
+		},
+		{
 			name:   "agent acting as itself: error passed through",
 			apiMsg: `User "system:serviceaccount:kooper8:kooper8" cannot get resource "pods" in API group "" in the namespace "default"`,
 			reject: []string{"impersonat", "RBAC must grant"},

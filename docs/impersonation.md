@@ -320,6 +320,7 @@ When someone joins or leaves on-call, update `write.impersonate.users` (and grou
 |---|---|---|
 | `the agent is not allowed to impersonate "jane@example.com" (groups ["sre"]) ...` | The user or **one of the groups** is missing from the impersonation ClusterRole. On Kubernetes 1.35+ (constrained impersonation) the raw message reads `cannot impersonate-on:user-info:get` | Add the user to `write.impersonate.users` and every group to `write.impersonate.groups` |
 | `"jane@example.com" is not allowed to do this: with write.mode=impersonate the agent acts as the person asking ...` | Impersonation worked, but Jane's own RBAC lacks the verb | Grant Jane (or her group) the RBAC from section 3 |
+| `GKE blocks this change to a namespace it manages ...` | GKE Warden (Autopilot) denies writes to managed namespaces such as `kube-system`, whatever RBAC says | None in RBAC. Act on workloads in your own namespaces |
 | `impersonation is enabled but the command has no actor` | The command reached the agent without an actor (old control plane, or a broken client) | Upgrade the control plane; actors come from the login |
 | `refusing to impersonate system user/group ...` | The identity provider sent a `system:` name | Fix the identity provider's groups claim. The agent never impersonates `system:` |
 | Everything is denied for one person, and the audit log shows `kooper8:<id>` | Their email is not verified in the identity provider | Verify the email. Do not bind RBAC to `kooper8:` names |
