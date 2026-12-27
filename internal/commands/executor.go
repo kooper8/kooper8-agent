@@ -379,6 +379,7 @@ func NewClientFactory(base *rest.Config, defaultClient kubernetes.Interface) Cli
 
 // explainForbidden makes impersonation 403s actionable. Kubernetes 1.35+
 // reports a missing impersonate grant as "cannot impersonate-on:user-info:get".
+// GKE Warden (Autopilot) denies writes to managed namespaces regardless of RBAC.
 func explainForbidden(err error, actor *protocol.Actor) error {
 	if actor == nil || !apierrors.IsForbidden(err) {
 		return err
@@ -394,6 +395,10 @@ func explainForbidden(err error, actor *protocol.Actor) error {
 		}
 		return fmt.Errorf("the agent is not allowed to impersonate %s: %s in the Helm values "+
 			"(or the kooper8-impersonate ClusterRole) and retry: %w", who, fix, err)
+	}
+	if strings.Contains(err.Error(), "managed-namespaces-limitation") {
+		return fmt.Errorf("GKE blocks this change to a namespace it manages, whoever asks: "+
+			"no Kubernetes RBAC can grant it, so use a workload in one of your own namespaces: %w", err)
 	}
 	return fmt.Errorf("%s is not allowed to do this: with write.mode=impersonate the agent acts "+
 		"as the person asking, so their own Kubernetes RBAC must grant it: %w", who, err)
