@@ -320,3 +320,52 @@ func TestHelmAuthorize(t *testing.T) {
 		t.Fatal("chart installs need more time than the default")
 	}
 }
+
+// Charts such as podinfo give their `helm test` pods a random name, so each
+// render differs. Nothing installs those, so they must not make a plan stale.
+func TestHelmRandomTestHookNames(t *testing.T) {
+	random := func(annotations string) string {
+		return `apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-{{ randAlphaNum 12 | lower }}
+  annotations: {` + annotations + `}
+spec:
+  ports: [{port: 80}]
+`
+	}
+	pol := Policy{HelmNamespaces: []string{"web"}}
+	expect := func(h *protocol.HelmReport) map[string]string {
+		return map[string]string{
+			protocol.HelmReuseValues: "true", protocol.HelmExpectRevision: "1", protocol.HelmExpectObjects: h.ObjectsDigest,
+		}
+	}
+
+	for _, event := range []string{"test", "test-success"} {
+		f := newHelmFixture(t, pol, chartArchive(t, "shop", "1.0.0", map[string]string{
+			"service.yaml": serviceTpl, "test.yaml": random(`"helm.sh/hook": ` + event),
+		}, nil))
+		h := mutationOf(t, f.priv(installPayload(true, ""))).Helm
+		if len(h.Objects) != 2 {
+			t.Fatalf("%s: the test hook is not reported: %+v", event, h.Objects)
+		}
+		p := installPayload(false, "")
+		p.Params[protocol.HelmExpectAbsent], p.Params[protocol.HelmExpectObjects] = "true", h.ObjectsDigest
+		mutationOf(t, f.priv(p))
+
+		reuse := map[string]string{protocol.HelmReuseValues: "true"}
+		h = mutationOf(t, f.priv(upgradePayload(true, `{"replicaCount":2}`, reuse))).Helm
+		mutationOf(t, f.priv(upgradePayload(false, `{"replicaCount":2}`, expect(h))))
+	}
+
+	// Anything an install does create still has to match what was approved.
+	for _, annotations := range []string{"", `"helm.sh/hook": pre-install`, `"helm.sh/hook": "pre-install,test"`} {
+		f := newHelmFixture(t, pol, chartArchive(t, "shop", "1.0.0", map[string]string{"service.yaml": random(annotations)}, nil))
+		h := mutationOf(t, f.priv(installPayload(true, ""))).Helm
+		p := installPayload(false, "")
+		p.Params[protocol.HelmExpectAbsent], p.Params[protocol.HelmExpectObjects] = "true", h.ObjectsDigest
+		if res := f.priv(p); res.OK || !strings.Contains(res.Error, protocol.PreconditionFailed) {
+			t.Fatalf("random name with {%s}: %+v", annotations, res)
+		}
+	}
+}

@@ -266,6 +266,9 @@ func objectKey(o *releaseObject) string {
 func upgradeDigest(objs []releaseObject) string {
 	lines := make([]string, 0, len(objs))
 	for _, o := range objs {
+		if o.testOnly() {
+			continue
+		}
 		lines = append(lines, strings.Join([]string{o.APIVersion, o.Kind, o.Namespace, o.Name, o.Hook, o.Change}, "|"))
 	}
 	sort.Strings(lines)
