@@ -433,9 +433,17 @@ func checkHelmScope(objs []releaseObject, crds []string, pol Policy, namespace s
 	return nil
 }
 
+// testOnly reports whether an object is only a `helm test` hook. Installs,
+// upgrades and rollbacks never create those, and charts often give them random
+// names, so the digests of what was approved leave them out.
+func (o *releaseObject) testOnly() bool { return o.Hook == string(release.HookTest) }
+
 func objectsDigest(objs []releaseObject) string {
 	lines := make([]string, 0, len(objs))
 	for _, o := range objs {
+		if o.testOnly() {
+			continue
+		}
 		lines = append(lines, strings.Join([]string{o.APIVersion, o.Kind, o.Namespace, o.Name, o.Hook}, "|"))
 	}
 	sort.Strings(lines)
